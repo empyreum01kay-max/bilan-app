@@ -1,7 +1,7 @@
 # Bilan-Dokumente: Einrichtung
 
 Statische Web-App ohne eigenen Server. Dokumente gehen direkt vom iPhone nach OneDrive.
-Welche Kacheln es gibt, steht in OneDrive in der Datei `Bilan-App/kacheln.json`.
+Welche Kacheln es gibt, steht in OneDrive in der Datei `Bilan/kacheln.json`.
 
 ## 1. App bei Microsoft registrieren (einmalig)
 

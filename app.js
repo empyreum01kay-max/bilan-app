@@ -3,7 +3,7 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
-const VERSION = '4';
+const VERSION = '5';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
@@ -19,6 +19,10 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem('bilan.' +
 let C = null, etag = null, F = {}, year = 0;
 let V = { screen: 'start', tile: null, sheet: null, filter: 'alle', d: {}, busy: '', error: '', login: false };
 let P = { photo: null, quad: null, found: false, white: true, pages: [] }; // laufender Scan
+let O = []; // Dokumente, die nur auf diesem iPhone liegen: { key, year, tile, folder, path, source, name, data, err }
+const waiting = id => O.filter(o => o.tile === id);
+const size = n => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1000)) + ' KB';
+let W = {}; // Webadresse des Ordners je Kachel
 let toast = null, timer = 0;
 
 const tiles = () => (C && C.years[year]) || [];
@@ -36,12 +40,14 @@ const stash = {
     this.db ??= await new Promise((ok, no) => { const r = indexedDB.open('bilan', 1); r.onupgradeneeded = () => r.result.createObjectStore('scan'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
     return new Promise((ok, no) => { const t = this.db.transaction('scan', mode), q = fn(t.objectStore('scan')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); });
   },
-  async set(v, k = 'offen') { try { await this.tx('readwrite', s => s.put(v, k)); } catch {} },
+  async set(v, k = 'offen') { try { await this.tx('readwrite', s => s.put(v, k)); return true; } catch { return false; } },
   async get(k = 'offen') { try { return await this.tx('readonly', s => s.get(k)); } catch { return null; } },
   async clear(k = 'offen') { try { await this.tx('readwrite', s => s.delete(k)); } catch {} }
 };
 
 /* ---------- Ansichten ---------- */
+const outbox = () => O.length && !V.login ? `<div class="warn local" role="status"><span>${V.busy === SENDING ? 'Wird nach OneDrive hochgeladen …' : `${O.length === 1 ? '1 Dokument liegt' : `${O.length} Dokumente liegen`} nur auf diesem iPhone.`}</span><button data-a="send">${V.busy === SENDING ? '' : 'Jetzt hochladen'}</button></div>` : '';
+const SENDING = 'Wird hochgeladen …';
 const warn = () => V.login ? `<div class="warn" role="alert"><span>${esc(V.why || 'Die Anmeldung ist abgelaufen.')}</span><button data-a="login">Anmelden</button><button data-a="other">Anderes Konto</button></div>` : V.error ? `<div class="warn" role="alert"><span>${esc(V.error)}</span><button data-a="refresh">Erneut</button></div>` : '';
 const screens = {
   start: () => `<div class="view center" id="v-start"><p class="sum" style="text-align:center">${V.error ? '' : 'Wird geladen …'}</p>${warn()}</div>`,
@@ -56,9 +62,9 @@ const screens = {
   home() {
     const all = tiles(), ok = all.filter(isDone).length, list = all.filter(t => V.filter === 'alle' || (V.filter === 'offen') !== isDone(t));
     return `<div class="view" id="v-home"><div class="top"><button class="year" data-a="years" aria-label="Jahr wählen, aktuell ${year}">${year}${u('down')}</button><button class="ib" data-a="new" aria-label="Kachel hinzufügen">${u('plus')}</button></div>
-   <p class="sum">${ok} von ${all.length} abgeschlossen</p>${warn()}
+   <p class="sum">${ok} von ${all.length} abgeschlossen</p>${warn()}${outbox()}
    <div class="seg">${[['alle', 'Alle'], ['offen', 'Offen'], ['fertig', 'Abgeschlossen']].map(([k, n]) => `<button data-a="filter" data-v="${k}" aria-pressed="${V.filter === k}">${n}</button>`).join('')}</div>
-   <div class="grid">${list.map(t => `<button class="tile ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" aria-label="${esc(t.name)}, ${isDone(t) ? 'abgeschlossen' : 'offen'}${t.need ? `, ${files(t).length} von ${t.need}` : ''}"><span>${pic(t)}${isDone(t) ? u('check') : ''}</span><span><b lang="de">${esc(t.name)}</b><span class="num" style="display:block;margin-top:7px;min-height:21px">${count(t)}</span></span></button>`).join('')}
+   <div class="grid">${list.map(t => `<button class="tile ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" aria-label="${esc(t.name)}, ${isDone(t) ? 'abgeschlossen' : 'offen'}${t.need ? `, ${files(t).length} von ${t.need}` : ''}"><span>${pic(t)}${isDone(t) ? u('check') : ''}</span><span><b lang="de">${esc(t.name)}</b><span class="num" style="display:block;margin-top:7px;min-height:21px">${count(t)}</span></span>${waiting(t.id).length ? `<em class="wait">${waiting(t.id).length} nur auf iPhone</em>` : ''}</button>`).join('')}
    <button class="tile add" data-a="new">${u('plus')}<b>Kachel hinzufügen</b></button></div>
    <p class="note">${esc(Auth.account && Auth.account.username)}<br><button data-a="refresh" style="text-decoration:underline;min-height:44px;padding:0 8px">Aktualisieren</button><button data-a="logout" style="text-decoration:underline;min-height:44px;padding:0 8px">Abmelden</button><br>Version ${VERSION}</p></div>`;
   },
@@ -67,14 +73,15 @@ const screens = {
     return `<div class="view" id="v-detail"><div class="top"><button class="ib" data-a="back" aria-label="Zurück zu ${year}">${u('back')}</button><span>${year}</span><button class="ib" data-a="edit" aria-label="Kachel bearbeiten">${u('edit')}</button></div>${V.login || V.error ? '<div style="height:10px"></div>' : ''}${warn()}
    <div class="head ${isDone(t) ? 'done' : ''}">${pic(t)}<h2>${esc(t.name)}</h2><span class="num">${t.need || missing(t) ? count(t) : isDone(t) ? svg('check', 'big') : ''}</span></div>
    ${t.need && t.need <= 36 ? `<div class="slots" aria-hidden="true">${Array.from({ length: t.need }, (_, i) => `<i class="${i < fs.length ? 'on' : ''}"></i>`).join('')}</div>` : ''}
-   <div class="path">${svg('folder')}<span>${crumb(t.path)}</span></div>
+   <div class="path">${svg('folder')}<span>${crumb(t.path)}${/^https:/.test(W[t.id] || '') ? `<br><a href="${esc(W[t.id])}" target="_blank" rel="noopener">Ordner in OneDrive öffnen</a>` : ''}</span></div>
    ${missing(t) ? `<p>Dieser Ordner wurde in OneDrive gelöscht. Lege ihn neu an oder wähle über den Stift einen anderen.</p><button class="btn" style="margin-top:14px" data-a="recreate">Ordner neu anlegen</button>` : `
    <button class="btn" data-a="pick" data-v="scan">${u('scan')}Dokument scannen</button>
    <p class="hint">Öffnet die Kamera. Mehrere Seiten werden zu einem PDF.</p>
    <button class="btn two" data-a="pick" data-v="file">${u('up')}Foto oder Datei wählen</button>
    ${t.need ? '' : `<button class="sw" role="switch" aria-checked="${!!t.closed}" data-a="closed" style="border:0;margin-top:14px;font-weight:600">Kachel ist abgeschlossen<i></i></button>`}
-   <h3>${!F[t.id] ? 'Wird geladen …' : fs.length ? `Abgelegt (${fs.length})` : 'Noch nichts abgelegt'}</h3>
-   ${fs.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}</a><button class="ib" data-a="askfile" data-v="${esc(f.id)}" aria-label="${esc(f.name)} löschen">${u('bin')}</button></div>`).join('')}`}</div>`;
+   ${waiting(t.id).length ? `<h3>Nur auf diesem iPhone (${waiting(t.id).length})</h3>${waiting(t.id).map(o => `<div class="row">${svg('file-text')}<span>${esc(o.name)}<small class="bad">${esc(o.err || 'Noch nicht hochgeladen')}</small></span><button class="ib" data-a="asklocal" data-v="${esc(o.key)}" aria-label="${esc(o.name)} verwerfen">${u('bin')}</button></div>`).join('')}<button class="btn" style="margin-top:12px" data-a="send" data-v="${esc(t.id)}">${V.busy === SENDING ? SENDING : 'Jetzt nach OneDrive hochladen'}</button>` : ''}
+   <h3>${!F[t.id] ? 'Wird geladen …' : fs.length ? `In OneDrive (${fs.length})` : 'Noch nichts in OneDrive'}</h3>
+   ${fs.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}<small class="ok">${u('check')}In OneDrive${f.size ? ` · ${size(f.size)}` : ''}</small></a><button class="ib" data-a="askfile" data-v="${esc(f.id)}" aria-label="${esc(f.name)} löschen">${u('bin')}</button></div>`).join('')}`}</div>`;
   }
 };
 const wrap = (title, body, back) => `<button class="shade" data-a="close" aria-label="Schließen" tabindex="-1"></button><section class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="top">${back ? `<button class="ib" data-a="${back}" aria-label="Zurück">${u('back')}</button>` : ''}<h2 style="flex:1">${esc(title)}</h2><button class="ib" data-a="close" aria-label="Schließen">${u('x')}</button></div><div class="${V.busy ? 'busy' : ''}">${body}</div>${V.d.err ? `<p class="hint" role="alert" style="color:var(--red)">${esc(V.d.err)}</p>` : ''}${V.login ? '<button class="btn two" data-a="login">Neu anmelden</button>' : ''}</section>`;
@@ -106,7 +113,7 @@ const sheets = {
   },
   askdel: () => wrap('Kachel löschen?', `<p>„${esc(V.d.name)}“ verschwindet aus ${year}. Der Ordner und die Dateien in OneDrive bleiben erhalten.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="del">${V.busy ? esc(V.busy) : 'Kachel löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
   askfile: () => wrap('Datei löschen?', `<p>„${esc(V.d.name)}“ wird in OneDrive in den Papierkorb verschoben.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="rmfile">${V.busy ? esc(V.busy) : 'Datei löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
-  askout: () => wrap('Abmelden?', `<p>Die Dokumente und Kacheln bleiben in OneDrive.</p>${go('Abmelden', 'dologout')}`),
+  askout: () => wrap('Abmelden?', `<p>Die Dokumente und Kacheln in OneDrive bleiben erhalten.${O.length || P.pages.length ? ' <b>Noch nicht hochgeladene Dokumente auf diesem iPhone gehen verloren.</b>' : ''}</p>${go('Abmelden', 'dologout')}`),
   crop: () => wrap(P.pages.length ? `Seite ${P.pages.length + 1}` : 'Blatt zuschneiden', `<div id="crop"></div>
    <p class="hint">${P.found ? 'Blatt erkannt. Bei Bedarf die Ecken verschieben.' : 'Kein Blattrand erkannt. Bitte die Ecken auf das Blatt ziehen.'}</p>
    <button class="sw" role="switch" aria-checked="${P.white}" data-a="white" style="margin-top:4px">Papier weiß machen<i></i></button>
@@ -115,8 +122,9 @@ const sheets = {
   pages: () => wrap(P.pages.length === 1 ? '1 Seite' : `${P.pages.length} Seiten`, `<div class="pages">${P.pages.map((p, i) => `<figure><img src="${p.url}" alt="Seite ${i + 1}"><button class="ib" data-a="rmpage" data-v="${i}" aria-label="Seite ${i + 1} entfernen">${u('bin')}</button><figcaption>${i + 1}</figcaption></figure>`).join('')}</div>
    <button class="btn two" data-a="pick" data-v="scan">${u('plus')}Weitere Seite</button><button class="btn" style="margin-top:10px" data-a="makepdf">Fertig</button>`),
   askscan: () => wrap('Scan verwerfen?', `<p>${P.pages.length === 1 ? 'Die aufgenommene Seite geht' : 'Die aufgenommenen Seiten gehen'} verloren.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="dropscan">Verwerfen</button><button class="btn two" data-a="topages">Weiter scannen</button>`),
+  asklocal: () => wrap('Dokument verwerfen?', `<p>„${esc(V.d.name)}“ liegt nur auf diesem iPhone und nicht in OneDrive. Es geht endgültig verloren.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="droplocal">Endgültig verwerfen</button><button class="btn two" data-a="close">Behalten</button>`),
   put: () => wrap(V.d.items.length > 1 ? `${V.d.items.length} Dokumente ablegen` : 'Dokument ablegen', `${V.d.items.map((it, i) => `<label class="f" for="n${i}">Dateiname${V.d.items.length > 1 ? ' ' + (i + 1) : ''}</label><input class="in" id="n${i}" data-n="${i}" value="${esc(it.name)}" autocomplete="off">`).join('')}
-   <div class="path">${svg('folder')}<span>${crumb(cur().path)}</span></div>${go('In OneDrive ablegen', 'upload')}`)
+   <div class="path">${svg('folder')}<span>${crumb(cur().path)}</span></div>${go('In OneDrive ablegen', 'upload')}<p class="hint">Bis dahin liegt das Dokument nur auf diesem iPhone.</p>`)
 };
 function draw() {
   let screen = V.screen;
@@ -144,7 +152,7 @@ function fail(e) {
 }
 async function each(list, n, fn) { const q = [...list]; let err; await Promise.all(Array.from({ length: n }, async () => { while (q.length && !err) { try { await fn(q.shift()); } catch (e) { err = e; } } })); if (err) throw err; }
 async function loadFiles(t) {
-  try { F[t.id] = (await Drive.children(t.folder)).filter(x => !x.folder).map(x => ({ id: x.id, name: x.name, url: x.webUrl })).sort((a, b) => b.name.localeCompare(a.name, 'de', { numeric: true })); }
+  try { F[t.id] = (await Drive.children(t.folder)).filter(x => !x.folder && x.name !== 'kacheln.json').map(x => ({ id: x.id, name: x.name, url: x.webUrl, size: x.size })).sort((a, b) => b.name.localeCompare(a.name, 'de', { numeric: true })); }
   catch (e) { if (e.status !== 404) throw e; F[t.id] = 'missing'; }
 }
 // Änderungen an Kacheln immer auf den neuesten Stand aus OneDrive anwenden, damit zwei Geräte sich nicht überschreiben.
@@ -153,7 +161,7 @@ function change(fn) {
   const run = async () => {
     for (let i = 0; ; i++) {
       const now = await Drive.load();
-      if (!now) throw new GraphError(404, 'Die Datei Bilan-App/kacheln.json fehlt in OneDrive');
+      if (!now) throw new GraphError(404, 'Die Datei Bilan/kacheln.json fehlt in OneDrive');
       const next = structuredClone(now.data);
       fn(next);
       try { const r = await Drive.save(next, now.etag); C = next; etag = r.eTag; remember(); return; }
@@ -166,7 +174,9 @@ let loading = null;
 function refresh() {
   return loading ??= (async () => {
     try {
-      const r = await Drive.load();
+      let r = await Drive.load();
+      // Datei in OneDrive gelöscht: aus dem Stand auf diesem iPhone wiederherstellen.
+      if (!r && C && C.years && Object.keys(C.years).length) { await Drive.create(C); r = await Drive.load(); }
       V.login = false; V.error = '';
       if (!r) { if (V.screen !== 'setup') { V.screen = 'setup'; V.tile = V.sheet = null; V.d = { base: 'Bilan', year: String(new Date().getFullYear()), on: SUGGEST.map(() => true) }; } return; }
       C = r.data; etag = r.etag; V.screen = 'home';
@@ -191,7 +201,7 @@ const auto = (name, y = year) => `${C.base}/${y}/${slug(name)}`;
 const yearPath = (t, from, to) => { const p = t.path.split('/'); return p.includes(String(from)) ? p.map(x => x === String(from) ? String(to) : x).join('/') : auto(t.name, to); };
 
 function nextNames(t, sources) {
-  const stem = n => n.replace(/\.[^.]*$/, '').toLowerCase(), used = new Set(files(t).map(f => stem(f.name)));
+  const stem = n => n.replace(/\.[^.]*$/, '').toLowerCase(), used = new Set([...files(t), ...waiting(t.id)].map(f => stem(f.name)));
   let i = 1;
   return sources.map(src => { let b; do b = `${slug(t.name)}_${year}_${String(i++).padStart(2, '0')}`; while (used.has(b.toLowerCase())); const e = /\.[a-z0-9]{1,5}$/i.exec(src); return b + (e ? e[0].toLowerCase() : '.pdf'); });
 }
@@ -202,7 +212,45 @@ async function openPicker(at, back) {
   catch (e) { if (V.d.pick !== p) return; p.list = []; V.d.err = fail(e); }
   draw();
 }
-const keep = () => stash.set({ year, tile: V.tile, items: V.d.items });
+const keep = () => O.length ? stash.set({ items: O }) : stash.clear().then(() => true);
+const UNSAFE = 'Das Dokument konnte nicht auf dem iPhone gesichert werden. Bitte jetzt hochladen und die App nicht schließen.';
+// Neue Dokumente zuerst sichern, dann den Namen abfragen.
+async function offer(items, note = '') {
+  const t = cur();
+  nextNames(t, items.map(x => x.source)).forEach((n, k) => Object.assign(items[k], { key: newId(), year, tile: t.id, folder: t.folder, path: t.path, name: n, err: '' }));
+  O.push(...items); const safe = await keep();
+  V.error = ''; V.sheet = 'put'; V.d = { items, err: safe ? note : UNSAFE };
+  return safe;
+}
+const extOf = src => (/\.[^.]+$/.exec(src) || ['.pdf'])[0].toLowerCase();
+// Lädt Dokumente hoch. Jedes wird erst vom iPhone entfernt, wenn OneDrive es bestätigt hat.
+async function send(list) {
+  list.forEach(o => { o.go = true; }); // ab jetzt darf die App es selbst erneut versuchen
+  const touched = new Map(), total = list.length, t = cur(), was = t && isDone(t);
+  let sent = 0, first = null;
+  for (const o of [...list]) {
+    const owner = Object.values(C.years).flat().find(x => x.id === o.tile), folder = (owner && owner.folder) || o.folder, ext = extOf(o.source);
+    let name = clean(o.name) || clean(o.path.split('/').pop());
+    if (!name.toLowerCase().endsWith(ext)) name += ext;
+    try {
+      // Nach einem Abbruch kann das Dokument schon angekommen sein. Dann nicht doppelt ablegen.
+      const there = o.tried && (await Drive.children(folder)).some(x => x.name === name && x.size === o.data.byteLength);
+      if (!there) {
+        o.tried = true; await keep();
+        const f = await Drive.upload(folder, name, o.data, p => { for (const b of app.querySelectorAll('[data-a=upload],[data-a=send].btn')) b.textContent = `${total > 1 ? `Dokument ${sent + 1} von ${total}` : 'Hochladen'}: ${Math.round(p * 100)} %`; });
+        if (!f || !f.id) throw new GraphError(500, 'OneDrive hat das Hochladen nicht bestätigt');
+      }
+      O = O.filter(x => x !== o); sent++; if (owner) touched.set(owner.id, owner);
+      if (V.d.items) V.d.items = V.d.items.filter(x => x !== o);
+      await keep();
+    } catch (e) { o.err = fail(e); await keep(); first ??= e; if (e.status === 0 || e instanceof NeedLogin) break; }
+  }
+  for (const x of touched.values()) await loadFiles(x).catch(() => {});
+  remember();
+  if (first) throw first;
+  shut();
+  say(t && !was && isDone(t) ? `In OneDrive. ${t.name} ist vollständig` : t && t.need ? `In OneDrive abgelegt, ${files(t).length}/${t.need}` : 'In OneDrive abgelegt');
+}
 
 /* ---------- Scan ---------- */
 function mountCrop() {
@@ -247,15 +295,15 @@ const A = {
   }),
   rmpage(v) { URL.revokeObjectURL(P.pages.splice(+v, 1)[0].url); keepPages(); if (!P.pages.length) shut(); },
   topages() { V.sheet = 'pages'; }, dropscan() { dropPages(); shut(); },
-  makepdf: async () => { const items = [{ source: 'Scan.pdf', name: nextNames(cur(), ['Scan.pdf'])[0], data: Scan.pdf(P.pages) }]; V.d = { items }; V.sheet = 'put'; await keep(); await dropPages(); draw(); },
+  makepdf: async () => { if (P.making) return; P.making = true; try { if (await offer([{ source: 'Scan.pdf', data: Scan.pdf(P.pages) }])) await dropPages(); else P.pages = []; } finally { P.making = false; } draw(); },
   login: () => Auth.login().catch(e => { V.error = 'Anmeldung nicht möglich: ' + (e.errorCode || e.message); draw(); }),
   other: () => Auth.login(true).catch(e => { V.error = 'Anmeldung nicht möglich: ' + (e.errorCode || e.message); draw(); }),
   logout() { V.sheet = 'askout'; }, async dologout() { localStorage.removeItem('bilan.cache'); await stash.clear(); await stash.clear('seiten'); await Auth.logout(); },
   refresh() { V.error = ''; return refresh(); },
   years() { V.sheet = 'years'; }, filter(v) { V.filter = v; },
-  open(v) { V.tile = v; const t = cur(); loadFiles(t).then(() => { remember(); if (!V.busy && !V.sheet) draw(); }, e => { V.error = fail(e); draw(); }); },
+  open(v) { V.tile = v; const t = cur(); if (!W[t.id]) Drive.call(`/me/drive/items/${t.folder}?$select=id,webUrl`).then(x => { W[t.id] = x.webUrl; if (V.tile === t.id && !V.busy && !V.sheet) draw(); }, () => {}); loadFiles(t).then(() => { remember(); if (!V.busy && !V.sheet) draw(); }, e => { V.error = fail(e); draw(); }); },
   back() { V.tile = null; V.error = ''; },
-  close() { if (V.busy) return; if (V.sheet === 'crop') { P.photo = null; if (P.pages.length) { V.sheet = 'pages'; return; } } if (V.sheet === 'pages') { V.sheet = 'askscan'; return; } if (V.sheet === 'askscan') { V.sheet = 'pages'; return; } if (V.sheet === 'put') stash.clear(); if (V.sheet === 'folders' && V.d.pick.back === 'setup') { V.sheet = null; return; } shut(); },
+  close() { if (V.busy) return; if (V.sheet === 'crop') { P.photo = null; if (P.pages.length) { V.sheet = 'pages'; return; } } if (V.sheet === 'pages') { V.sheet = 'askscan'; return; } if (V.sheet === 'askscan') { V.sheet = 'pages'; return; } if (V.sheet === 'put') { V.d.items.forEach(o => { o.name = clean(o.name) || o.source; }); keep(); } if (V.sheet === 'folders' && V.d.pick.back === 'setup') { V.sheet = null; return; } shut(); },
   year(v) { year = +v; shut(); remember(); refresh(); },
   addyear: v => work(`${v} wird angelegt …`, async () => {
     const from = year, to = +v, seen = new Map(), made = [];
@@ -314,23 +362,10 @@ const A = {
   recreate: () => { const t = cur(), y = year; return work('…', async () => { const folder = await Drive.path(t.path); await change(c => { const x = c.years[y].find(x => x.id === t.id); if (x) x.folder = folder; }); await loadFiles(cur()); }); },
   askfile(v) { const f = files(cur()).find(f => f.id === v); V.sheet = 'askfile'; V.d = { file: v, name: f.name }; },
   rmfile: () => { const t = cur(), id = V.d.file; return work('Wird gelöscht …', async () => { await Drive.remove(id).catch(e => { if (e.status !== 404) throw e; }); await loadFiles(t); remember(); shut(); say('In den OneDrive-Papierkorb verschoben'); }); },
-  upload: () => {
-    const t = cur(), was = isDone(t), total = V.d.items.length;
-    return work('Wird hochgeladen …', async () => {
-      await keep();
-      while (V.d.items.length) {
-        const it = V.d.items[0], ext = (/\.[^.]+$/.exec(it.source) || ['.pdf'])[0].toLowerCase();
-        let name = clean(it.name) || nextNames(t, [it.source])[0];
-        if (!name.toLowerCase().endsWith(ext)) name += ext;
-        const label = total > 1 ? `Dokument ${total - V.d.items.length + 1} von ${total}` : 'Hochladen';
-        await Drive.upload(t.folder, name, it.data, p => { const b = app.querySelector('[data-a=upload]'); if (b) b.textContent = `${label}: ${Math.round(p * 100)} %`; });
-        V.d.items.shift(); await keep();
-      }
-      await stash.clear(); shut(); say('Abgelegt');
-      await loadFiles(t); remember();
-      say(!was && isDone(t) ? `${t.name} ist vollständig` : t.need ? `Abgelegt, ${files(t).length}/${t.need}` : 'Abgelegt');
-    });
-  }
+  upload: () => { const l = V.d.items; return work(SENDING, () => send(l)); },
+  send(v) { const l = v ? waiting(v) : O; V.error = ''; return work(SENDING, () => send(l)); },
+  asklocal(v) { const o = O.find(o => o.key === v); if (!o) return; V.sheet = 'asklocal'; V.d = { key: v, name: o.name }; },
+  async droplocal() { O = O.filter(o => o.key !== V.d.key); await keep(); shut(); draw(); }
 };
 app.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]');
@@ -354,14 +389,14 @@ document.getElementById('inputs').addEventListener('change', async e => {
     } catch { V.d.err = 'Dieses Bild kann nicht gelesen werden. Bitte JPG oder PNG wählen.'; }
     return draw();
   }
-  const t = cur(), items = [];
+  const items = [];
   for (const f of list) { try { const data = await f.arrayBuffer(); if (data.byteLength) items.push({ source: f.name, data }); } catch {} }
   if (!items.length) { V.error = 'Die Datei konnte nicht gelesen werden.'; return draw(); }
-  nextNames(t, items.map(x => x.source)).forEach((n, k) => { items[k].name = n; });
-  V.error = ''; V.sheet = 'put'; V.d = { items, err: items.length < list.length ? 'Eine Datei war leer und wurde ausgelassen.' : '' }; await keep(); draw();
+  await offer(items, items.length < list.length ? 'Eine Datei war leer und wurde ausgelassen.' : ''); draw();
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && V.sheet) { A.close(); draw(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && V.screen === 'home' && !V.sheet && !V.busy) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && V.screen === 'home' && !V.sheet && !V.busy) refresh().then(resend); });
+const resend = () => { const l = O.filter(o => o.go); if (l.length && C && !V.login && !V.error && !V.sheet && !V.busy) return work(SENDING, () => send(l)); };
 
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -371,9 +406,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && V.
   if (!Auth.account) { V.screen = 'login'; V.error = Auth.problem; return draw(); }
   const c = store.get('cache');
   if (c && c.C && c.user === Auth.account.homeAccountId) { C = c.C; F = c.F || {}; year = c.year; V.screen = 'home'; draw(); }
-  await refresh();
   const s = await stash.get();
-  if (s && s.items && s.items.length && C && (C.years[s.year] || []).some(t => t.id === s.tile)) { year = s.year; V.tile = s.tile; V.sheet = 'put'; V.d = { items: s.items, err: 'Dieser Scan war noch nicht abgelegt.' }; draw(); return; }
+  if (s && s.items) O = s.items.map(o => ({ key: newId(), year: s.year, tile: s.tile, folder: '', path: '', err: '', tried: true, ...o }));
+  await refresh();
   const g = await stash.get('seiten');
   if (g && g.pages && g.pages.length && C && (C.years[g.year] || []).some(t => t.id === g.tile)) { year = g.year; V.tile = g.tile; P.pages = g.pages.map(pageOf); V.sheet = 'pages'; V.d = {}; draw(); }
+  else await resend();
 })();

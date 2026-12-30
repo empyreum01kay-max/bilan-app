@@ -66,7 +66,8 @@ const Auth = {
 
 const Drive = {
   base: 'https://graph.microsoft.com/v1.0',
-  settings: '/me/drive/items/root:/Bilan-App/kacheln.json:',
+  settings: '/me/drive/items/root:/Bilan/kacheln.json:',
+  former: '/me/drive/items/root:/Bilan-App/kacheln.json:', // Ort bis Version 4
 
   async call(path, { method = 'GET', body, headers = {}, type = 'application/json' } = {}) {
     let renewed = false;
@@ -143,15 +144,29 @@ const Drive = {
   },
   remove(id) { return this.call('/me/drive/items/' + id, { method: 'DELETE' }); },
 
-  async load() {
+  async read(at) {
     let meta;
-    try { meta = await this.call(this.settings.slice(0, -1)); } catch (e) { if (e.status === 404) return null; throw e; }
+    try { meta = await this.call(at.slice(0, -1)); } catch (e) { if (e.status === 404) return null; throw e; }
     let r;
     try { r = await fetch(meta['@microsoft.graph.downloadUrl'], { cache: 'no-store' }); } catch { throw new GraphError(0, 'Keine Verbindung zu OneDrive'); }
     if (!r.ok) throw new GraphError(r.status, 'Einstellungen nicht lesbar');
     let data;
-    try { data = await r.json(); } catch { throw new GraphError(422, 'Die Datei Bilan-App/kacheln.json in OneDrive ist beschädigt'); }
+    try { data = await r.json(); } catch { throw new GraphError(422, 'Die Datei kacheln.json in OneDrive ist beschädigt'); }
     return { data, etag: meta.eTag };
+  },
+  // Fehlt die Datei am neuen Ort, wird sie einmalig vom alten Ort kopiert. Die alte Datei bleibt unverändert.
+  async load() {
+    const now = await this.read(this.settings);
+    if (now) return now;
+    const old = await this.read(this.former);
+    if (!old) return null;
+    await this.create(old.data);
+    return this.read(this.settings);
+  },
+  // Legt die Datei nur an, wenn es sie noch nicht gibt.
+  async create(data) {
+    try { await this.call(this.settings + '/content?@microsoft.graph.conflictBehavior=fail', { method: 'PUT', body: JSON.stringify(data, null, 1) }); }
+    catch (e) { if (e.status !== 409) throw e; }
   },
   save(data, etag) {
     return this.call(this.settings + '/content', { method: 'PUT', body: JSON.stringify(data, null, 1), headers: etag ? { 'If-Match': etag } : {} });
