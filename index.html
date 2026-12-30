@@ -13,14 +13,20 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <main id="app"></main>
+<div id="inputs" hidden>
+<input id="scan" type="file" accept="image/*" capture="environment">
+<input id="file" type="file" accept="image/*,application/pdf" multiple>
+<input id="ownimg" type="file" accept="image/*">
+</div>
 <script src="lib/msal-browser.min.js"></script>
-<script src="config.js?v=3"></script>
-<script src="icons.js?v=3"></script>
-<script src="onedrive.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="icons.js?v=4"></script>
+<script src="onedrive.js?v=4"></script>
+<script src="scan.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
-const VERSION = '3';
+const VERSION = '4';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
@@ -18,6 +18,7 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem('bilan.' +
 // Zustand: C = Kacheln (liegt in OneDrive), F = Dateien je Kachel, V = was gerade zu sehen ist
 let C = null, etag = null, F = {}, year = 0;
 let V = { screen: 'start', tile: null, sheet: null, filter: 'alle', d: {}, busy: '', error: '', login: false };
+let P = { photo: null, quad: null, found: false, white: true, pages: [] }; // laufender Scan
 let toast = null, timer = 0;
 
 const tiles = () => (C && C.years[year]) || [];
@@ -35,9 +36,9 @@ const stash = {
     this.db ??= await new Promise((ok, no) => { const r = indexedDB.open('bilan', 1); r.onupgradeneeded = () => r.result.createObjectStore('scan'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
     return new Promise((ok, no) => { const t = this.db.transaction('scan', mode), q = fn(t.objectStore('scan')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); });
   },
-  async set(v) { try { await this.tx('readwrite', s => s.put(v, 'offen')); } catch {} },
-  async get() { try { return await this.tx('readonly', s => s.get('offen')); } catch { return null; } },
-  async clear() { try { await this.tx('readwrite', s => s.delete('offen')); } catch {} }
+  async set(v, k = 'offen') { try { await this.tx('readwrite', s => s.put(v, k)); } catch {} },
+  async get(k = 'offen') { try { return await this.tx('readonly', s => s.get(k)); } catch { return null; } },
+  async clear(k = 'offen') { try { await this.tx('readwrite', s => s.delete(k)); } catch {} }
 };
 
 /* ---------- Ansichten ---------- */
@@ -68,9 +69,9 @@ const screens = {
    ${t.need && t.need <= 36 ? `<div class="slots" aria-hidden="true">${Array.from({ length: t.need }, (_, i) => `<i class="${i < fs.length ? 'on' : ''}"></i>`).join('')}</div>` : ''}
    <div class="path">${svg('folder')}<span>${crumb(t.path)}</span></div>
    ${missing(t) ? `<p>Dieser Ordner wurde in OneDrive gelöscht. Lege ihn neu an oder wähle über den Stift einen anderen.</p><button class="btn" style="margin-top:14px" data-a="recreate">Ordner neu anlegen</button>` : `
-   <div class="btn">${u('scan')}Dokument scannen<input id="scan" type="file" accept="application/pdf" multiple aria-label="Dokument scannen"></div>
-   <p class="hint">In der Dateiauswahl auf „…“ und dann auf „Dokumente scannen“ tippen.</p>
-   <div class="btn two">${u('up')}Foto oder Datei wählen<input id="file" type="file" accept="image/*,application/pdf" multiple aria-label="Foto oder Datei wählen"></div>
+   <button class="btn" data-a="pick" data-v="scan">${u('scan')}Dokument scannen</button>
+   <p class="hint">Öffnet die Kamera. Mehrere Seiten werden zu einem PDF.</p>
+   <button class="btn two" data-a="pick" data-v="file">${u('up')}Foto oder Datei wählen</button>
    ${t.need ? '' : `<button class="sw" role="switch" aria-checked="${!!t.closed}" data-a="closed" style="border:0;margin-top:14px;font-weight:600">Kachel ist abgeschlossen<i></i></button>`}
    <h3>${!F[t.id] ? 'Wird geladen …' : fs.length ? `Abgelegt (${fs.length})` : 'Noch nichts abgelegt'}</h3>
    ${fs.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}</a><button class="ib" data-a="askfile" data-v="${esc(f.id)}" aria-label="${esc(f.name)} löschen">${u('bin')}</button></div>`).join('')}`}</div>`;
@@ -88,7 +89,7 @@ const sheets = {
     const d = V.d;
     return wrap(d.id ? 'Kachel bearbeiten' : 'Neue Kachel', `
    <label class="f" for="name">Name</label><input class="in" id="name" data-k="name" maxlength="40" value="${esc(d.name)}" placeholder="z. B. Telefon" autocomplete="off">
-   <label class="f">Symbol</label><div class="icons"><div class="pick" ${d.img ? 'style="outline:3px solid var(--act)"' : ''}>${d.img ? `<img class="pic" src="${esc(d.img)}" alt="">` : u('up')}<input id="ownimg" type="file" accept="image/*" aria-label="Eigenes Bild hochladen"></div>
+   <label class="f">Symbol</label><div class="icons"><button data-a="pick" data-v="ownimg" aria-label="Eigenes Bild hochladen" ${d.img ? 'style="outline:3px solid var(--act)"' : ''}>${d.img ? `<img class="pic" src="${esc(d.img)}" alt="">` : u('up')}</button>
    ${Object.keys(NAMES).map(k => `<button data-a="icon" data-v="${k}" aria-label="${NAMES[k]}" aria-pressed="${!d.img && d.icon === k}">${svg(k)}</button>`).join('')}</div>
    <p class="hint">Das erste Feld lädt ein eigenes Bild hoch.</p>
    <button class="sw" role="switch" aria-checked="${!!d.hasNeed}" data-a="need">Menge vorgeben<i></i></button>
@@ -106,6 +107,14 @@ const sheets = {
   askdel: () => wrap('Kachel löschen?', `<p>„${esc(V.d.name)}“ verschwindet aus ${year}. Der Ordner und die Dateien in OneDrive bleiben erhalten.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="del">${V.busy ? esc(V.busy) : 'Kachel löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
   askfile: () => wrap('Datei löschen?', `<p>„${esc(V.d.name)}“ wird in OneDrive in den Papierkorb verschoben.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="rmfile">${V.busy ? esc(V.busy) : 'Datei löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
   askout: () => wrap('Abmelden?', `<p>Die Dokumente und Kacheln bleiben in OneDrive.</p>${go('Abmelden', 'dologout')}`),
+  crop: () => wrap(P.pages.length ? `Seite ${P.pages.length + 1}` : 'Blatt zuschneiden', `<div id="crop"></div>
+   <p class="hint">${P.found ? 'Blatt erkannt. Bei Bedarf die Ecken verschieben.' : 'Kein Blattrand erkannt. Bitte die Ecken auf das Blatt ziehen.'}</p>
+   <button class="sw" role="switch" aria-checked="${P.white}" data-a="white" style="margin-top:4px">Papier weiß machen<i></i></button>
+   <div style="display:flex;gap:10px;margin-top:6px"><button class="btn two" style="margin:0" data-a="turn">Drehen</button><button class="btn two" style="margin:0" data-a="pick" data-v="scan">Neu aufnehmen</button></div>
+   <button class="btn" style="margin-top:10px" data-a="takepage">${V.busy ? esc(V.busy) : 'Seite übernehmen'}</button>`),
+  pages: () => wrap(P.pages.length === 1 ? '1 Seite' : `${P.pages.length} Seiten`, `<div class="pages">${P.pages.map((p, i) => `<figure><img src="${p.url}" alt="Seite ${i + 1}"><button class="ib" data-a="rmpage" data-v="${i}" aria-label="Seite ${i + 1} entfernen">${u('bin')}</button><figcaption>${i + 1}</figcaption></figure>`).join('')}</div>
+   <button class="btn two" data-a="pick" data-v="scan">${u('plus')}Weitere Seite</button><button class="btn" style="margin-top:10px" data-a="makepdf">Fertig</button>`),
+  askscan: () => wrap('Scan verwerfen?', `<p>${P.pages.length === 1 ? 'Die aufgenommene Seite geht' : 'Die aufgenommenen Seiten gehen'} verloren.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="dropscan">Verwerfen</button><button class="btn two" data-a="topages">Weiter scannen</button>`),
   put: () => wrap(V.d.items.length > 1 ? `${V.d.items.length} Dokumente ablegen` : 'Dokument ablegen', `${V.d.items.map((it, i) => `<label class="f" for="n${i}">Dateiname${V.d.items.length > 1 ? ' ' + (i + 1) : ''}</label><input class="in" id="n${i}" data-n="${i}" value="${esc(it.name)}" autocomplete="off">`).join('')}
    <div class="path">${svg('folder')}<span>${crumb(cur().path)}</span></div>${go('In OneDrive ablegen', 'upload')}`)
 };
@@ -119,6 +128,7 @@ function draw() {
   if (was === key) v.scrollTop = y;
   if (V.sheet) v.inert = true;
   if (s && ws === V.sheet) { s.style.animation = 'none'; s.scrollTop = sy; }
+  if (V.sheet === 'crop') mountCrop();
   app.dataset.key = key; app.dataset.sheet = V.sheet || '';
   const f = fid && document.getElementById(fid);
   if (f && f.type !== 'file') { f.focus({ preventScroll: true }); try { f.setSelectionRange(sel, sel); } catch {} }
@@ -194,16 +204,58 @@ async function openPicker(at, back) {
 }
 const keep = () => stash.set({ year, tile: V.tile, items: V.d.items });
 
+/* ---------- Scan ---------- */
+function mountCrop() {
+  const box = document.getElementById('crop'), c = P.photo, NS = 'http://www.w3.org/2000/svg';
+  box.append(c);
+  const g = document.createElementNS(NS, 'svg'); g.setAttribute('viewBox', `0 0 ${c.width} ${c.height}`);
+  const scale = c.width / (c.getBoundingClientRect().width || 340), poly = document.createElementNS(NS, 'polygon');
+  poly.setAttribute('stroke-width', 3 * scale); g.append(poly);
+  const dots = P.quad.map((_, i) => { const d = document.createElementNS(NS, 'circle'); d.setAttribute('r', 13 * scale); d.setAttribute('stroke-width', 3 * scale); d.dataset.i = i; g.append(d); return d; });
+  const lens = Scan.canvas(220, 220); lens.className = 'lens'; lens.hidden = true;
+  const place = () => { poly.setAttribute('points', P.quad.map(p => p.join()).join(' ')); dots.forEach((d, i) => { d.setAttribute('cx', P.quad[i][0]); d.setAttribute('cy', P.quad[i][1]); }); };
+  let on = -1, off = [0, 0];
+  const at = e => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; };
+  const zoom = () => { const [X, Y] = P.quad[on], r = 45 * scale, x = lens.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 220, 220); x.drawImage(c, X - r, Y - r, 2 * r, 2 * r, 0, 0, 220, 220); x.strokeStyle = '#2f7cf6'; x.lineWidth = 3; x.beginPath(); x.moveTo(110, 80); x.lineTo(110, 140); x.moveTo(80, 110); x.lineTo(140, 110); x.stroke(); lens.classList.toggle('right', X < c.width / 2); };
+  g.addEventListener('pointerdown', e => { const p = at(e); let b = 48 * scale; on = -1; P.quad.forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < b) { b = d; on = i; } }); if (on < 0) return; e.preventDefault(); off = [P.quad[on][0] - p[0], P.quad[on][1] - p[1]]; g.setPointerCapture(e.pointerId); lens.hidden = false; zoom(); });
+  g.addEventListener('pointermove', e => { if (on < 0) return; const p = at(e), q = [...P.quad]; q[on] = [Math.min(c.width, Math.max(0, p[0] + off[0])), Math.min(c.height, Math.max(0, p[1] + off[1]))]; if (Scan.convex(q)) { P.quad = q; place(); zoom(); } });
+  for (const t of ['pointerup', 'pointercancel']) g.addEventListener(t, () => { on = -1; lens.hidden = true; });
+  box.append(g, lens); place();
+}
+function findSheet() {
+  const c = P.photo, q = Scan.detect(c), x = c.width * .06, y = c.height * .06;
+  P.found = !!q; P.quad = q || [[x, y], [c.width - x, y], [c.width - x, c.height - y], [x, c.height - y]];
+}
+async function photoTaken(file) {
+  try { P.photo = await Scan.photo(file); findSheet(); V.d = {}; V.error = ''; V.sheet = 'crop'; }
+  catch { const m = 'Das Foto konnte nicht gelesen werden. Bitte nochmals aufnehmen.'; if (V.sheet) V.d.err = m; else V.error = m; }
+  draw();
+}
+const keepPages = () => P.pages.length ? stash.set({ year, tile: V.tile, pages: P.pages.map(({ jpg, w, h }) => ({ jpg, w, h })) }, 'seiten') : stash.clear('seiten');
+const pageOf = p => ({ ...p, url: URL.createObjectURL(new Blob([p.jpg], { type: 'image/jpeg' })) });
+const dropPages = () => { P.pages.forEach(p => URL.revokeObjectURL(p.url)); P.pages = []; P.photo = null; return stash.clear('seiten'); };
+
 /* ---------- Aktionen ---------- */
 const A = {
+  // Die Eingabefelder liegen fest in index.html. So geht kein Foto verloren, wenn die Ansicht zwischendurch neu gezeichnet wird.
+  pick(v) { const i = document.getElementById(v); i.value = ''; i.click(); },
+  white() { P.white = !P.white; }, turn() { P.photo = Scan.rotate(P.photo); findSheet(); },
+  takepage: () => work('Wird bearbeitet …', async () => {
+    await new Promise(ok => setTimeout(ok, 30));
+    let c = Scan.warp(P.photo, P.quad); if (P.white) c = Scan.whiten(c);
+    P.pages.push(pageOf({ jpg: await Scan.jpeg(c), w: c.width, h: c.height })); P.photo = null; await keepPages(); V.sheet = 'pages';
+  }),
+  rmpage(v) { URL.revokeObjectURL(P.pages.splice(+v, 1)[0].url); keepPages(); if (!P.pages.length) shut(); },
+  topages() { V.sheet = 'pages'; }, dropscan() { dropPages(); shut(); },
+  makepdf: async () => { const items = [{ source: 'Scan.pdf', name: nextNames(cur(), ['Scan.pdf'])[0], data: Scan.pdf(P.pages) }]; V.d = { items }; V.sheet = 'put'; await keep(); await dropPages(); draw(); },
   login: () => Auth.login().catch(e => { V.error = 'Anmeldung nicht möglich: ' + (e.errorCode || e.message); draw(); }),
   other: () => Auth.login(true).catch(e => { V.error = 'Anmeldung nicht möglich: ' + (e.errorCode || e.message); draw(); }),
-  logout() { V.sheet = 'askout'; }, async dologout() { localStorage.removeItem('bilan.cache'); await stash.clear(); await Auth.logout(); },
+  logout() { V.sheet = 'askout'; }, async dologout() { localStorage.removeItem('bilan.cache'); await stash.clear(); await stash.clear('seiten'); await Auth.logout(); },
   refresh() { V.error = ''; return refresh(); },
   years() { V.sheet = 'years'; }, filter(v) { V.filter = v; },
   open(v) { V.tile = v; const t = cur(); loadFiles(t).then(() => { remember(); if (!V.busy && !V.sheet) draw(); }, e => { V.error = fail(e); draw(); }); },
   back() { V.tile = null; V.error = ''; },
-  close() { if (V.busy) return; if (V.sheet === 'put') stash.clear(); if (V.sheet === 'folders' && V.d.pick.back === 'setup') { V.sheet = null; return; } shut(); },
+  close() { if (V.busy) return; if (V.sheet === 'crop') { P.photo = null; if (P.pages.length) { V.sheet = 'pages'; return; } } if (V.sheet === 'pages') { V.sheet = 'askscan'; return; } if (V.sheet === 'askscan') { V.sheet = 'pages'; return; } if (V.sheet === 'put') stash.clear(); if (V.sheet === 'folders' && V.d.pick.back === 'setup') { V.sheet = null; return; } shut(); },
   year(v) { year = +v; shut(); remember(); refresh(); },
   addyear: v => work(`${v} wird angelegt …`, async () => {
     const from = year, to = +v, seen = new Map(), made = [];
@@ -287,10 +339,12 @@ app.addEventListener('click', async e => {
   if (r instanceof Promise) await r; else if (!['setup', 'savetile', 'mkdir'].includes(b.dataset.a)) draw();
 });
 app.addEventListener('input', e => { const i = e.target; if (i.dataset.k) V.d[i.dataset.k] = i.value; if (i.dataset.n) V.d.items[+i.dataset.n].name = i.value; });
-app.addEventListener('change', async e => {
+document.getElementById('inputs').addEventListener('change', async e => {
   const i = e.target;
   if (i.type !== 'file' || !i.files.length) return;
   const list = [...i.files];
+  if (!cur() && i.id !== 'ownimg') return;
+  if (i.id === 'scan') return photoTaken(list[0]);
   if (i.id === 'ownimg') {
     try {
       const url = URL.createObjectURL(list[0]), im = new Image(); im.src = url; await im.decode();
@@ -319,5 +373,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && V.
   if (c && c.C && c.user === Auth.account.homeAccountId) { C = c.C; F = c.F || {}; year = c.year; V.screen = 'home'; draw(); }
   await refresh();
   const s = await stash.get();
-  if (s && s.items && s.items.length && C && (C.years[s.year] || []).some(t => t.id === s.tile)) { year = s.year; V.tile = s.tile; V.sheet = 'put'; V.d = { items: s.items, err: 'Dieser Scan war noch nicht abgelegt.' }; draw(); }
+  if (s && s.items && s.items.length && C && (C.years[s.year] || []).some(t => t.id === s.tile)) { year = s.year; V.tile = s.tile; V.sheet = 'put'; V.d = { items: s.items, err: 'Dieser Scan war noch nicht abgelegt.' }; draw(); return; }
+  const g = await stash.get('seiten');
+  if (g && g.pages && g.pages.length && C && (C.years[g.year] || []).some(t => t.id === g.tile)) { year = g.year; V.tile = g.tile; P.pages = g.pages.map(pageOf); V.sheet = 'pages'; V.d = {}; draw(); }
 })();

@@ -92,7 +92,9 @@ const Drive = {
     let me = 0;
     try { me = (await fetch(this.base + '/me?$select=id', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })).status; } catch {}
     const who = (Auth.account && Auth.account.username) || 'unbekannt', id = (err.innerError && err.innerError['request-id']) || '';
-    const detail = `[401 ${err.code || 'ohne Code'}${err.message ? ': ' + String(err.message).slice(0, 160) : ''}; Profil ${me}${claims ? '; Zusatzprüfung verlangt' : ''}${id ? '; ' + id : ''}]`;
+    let facts = 'Token nicht lesbar';
+    try { const c = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); facts = `Token für ${c.aud}, Rechte ${c.scp}, Alter ${Math.round(Date.now() / 1000 - c.iat)} s`; } catch {}
+    const detail = `[401 ${err.code || 'ohne Code'}${err.message ? ': ' + String(err.message).slice(0, 160) : ''}; Profil ${me}; ${facts}${claims ? '; Zusatzprüfung verlangt' : ''}${id ? '; ' + id : ''}]`;
     const text = claims ? 'Microsoft verlangt eine erneute Bestätigung. Bitte melde dich noch einmal an.' : me === 200 ? 'Die Anmeldung ist gültig, aber OneDrive lehnt dieses Konto ab. Vermutlich hat es kein OneDrive. Bitte mit dem Konto anmelden, in dessen OneDrive die Dokumente liegen.' : 'Microsoft hat die Anmeldung abgelehnt.';
     return new NeedLogin(`${text} Angemeldet als ${who}. ${detail}`);
   },
