@@ -3,7 +3,7 @@
 const Scan = {
   canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; },
 
-  async photo(file, max = 2600) {
+  async photo(file, max = 4032) {
     const url = URL.createObjectURL(file);
     try {
       const im = new Image(); im.src = url; await im.decode();
@@ -21,7 +21,7 @@ const Scan = {
   // Sucht das größte Viereck, dessen vier Seiten auf deutlichen Kanten liegen (Hough-Geraden).
   // Ergebnis: Ecken oben links, oben rechts, unten rechts, unten links in Bildpixeln.
   detect(c) {
-    const k = 280 / Math.max(c.width, c.height), W = Math.round(c.width * k), H = Math.round(c.height * k);
+    const k = 360 / Math.max(c.width, c.height), W = Math.round(c.width * k), H = Math.round(c.height * k);
     const s = this.canvas(W, H), x = s.getContext('2d', { willReadFrequently: true });
     x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, W, H);
     const px = x.getImageData(0, 0, W, H).data, n = W * H;
@@ -40,12 +40,12 @@ const Scan = {
     // Nur Kantenmitten behalten
     const edge = new Uint8Array(n), vals = [];
     for (let y = 1; y < H - 1; y++) for (let i = 1; i < W - 1; i++) {
-      const p = y * W + i, m = mag[p]; if (m < 10) continue;
+      const p = y * W + i, m = mag[p]; if (m < 4) continue;
       const dx = Math.round(Math.cos(dir[p])), dy = Math.round(Math.sin(dir[p]));
       if (m >= mag[p + dy * W + dx] && m >= mag[p - dy * W - dx]) { edge[p] = 1; vals.push(m); }
     }
     vals.sort((a, b) => a - b);
-    const cut = Math.max(12, vals[Math.floor(vals.length * .35)] || 0);
+    const cut = Math.max(5, (vals[Math.floor(vals.length * .5)] || 0) * .3);
     const T = 180, R = Math.ceil(Math.hypot(W, H)), acc = new Float32Array(T * (2 * R + 1)), cos = [], sin = [];
     for (let t = 0; t < T; t++) { cos[t] = Math.cos(t * Math.PI / T); sin[t] = Math.sin(t * Math.PI / T); }
     for (let y = 1; y < H - 1; y++) for (let i = 1; i < W - 1; i++) {
@@ -54,7 +54,7 @@ const Scan = {
       for (let d = -4; d <= 4; d++) { const t = (t0 + d + T) % T; acc[t * (2 * R + 1) + Math.round(i * cos[t] + y * sin[t]) + R]++; }
     }
     const pick = ok => { const out = [], a = acc.slice(), S = 2 * R + 1, min = Math.min(W, H) * .12;
-      while (out.length < 40) {
+      while (out.length < 44) {
         let b = min, bi = -1;
         for (let t = 0; t < T; t++) if (ok(t)) for (let r = 0; r < S; r++) if (a[t * S + r] > b) { b = a[t * S + r]; bi = t * S + r; }
         if (bi < 0) break;
@@ -63,24 +63,31 @@ const Scan = {
       }
       // Die stärksten Geraden, dazu die äußersten: Tabellenlinien dürfen den Blattrand nicht verdrängen.
       const pos = ([t, r]) => ok(90) ? (r - W / 2 * cos[t]) / sin[t] : (r - H / 2 * sin[t]) / cos[t], far = [...out].sort((a, b) => pos(a) - pos(b));
-      return [...new Set([...out.slice(0, 9), ...far.slice(0, 4), ...far.slice(-4)])]; };
+      return [...new Set([...out.slice(0, 14), ...far.slice(0, 5), ...far.slice(-5)])]; };
     const upright = pick(t => t < 45 || t >= 135), level = pick(t => t >= 45 && t < 135);
     const cross = (a, b) => { const d = cos[a[0]] * sin[b[0]] - sin[a[0]] * cos[b[0]]; return Math.abs(d) < .2 ? null : [(a[1] * sin[b[0]] - sin[a[0]] * b[1]) / d, (cos[a[0]] * b[1] - a[1] * cos[b[0]]) / d]; };
-    const support = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(8, Math.round(L / 2)), nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; let hit = 0, all = 0;
+    let power = 0;
+    const support = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(8, Math.round(L / 2)), nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; let hit = 0, all = 0; power = 0;
       for (let j = 1; j < m; j++) { const X = a[0] + (b[0] - a[0]) * j / m, Y = a[1] + (b[1] - a[1]) * j / m; if (X < 1 || Y < 1 || X > W - 2 || Y > H - 2) continue; all++;
-        for (let d = -2; d <= 2; d++) { const p = Math.round(Y + ny * d) * W + Math.round(X + nx * d); if (edge[p] && Math.abs(Math.cos(dir[p]) * nx + Math.sin(dir[p]) * ny) > .85) { hit++; break; } } }
-      return all < m * .5 ? 0 : hit / all; };
+        for (let d = -2; d <= 2; d++) { const p = Math.round(Y + ny * d) * W + Math.round(X + nx * d); if (edge[p] && Math.abs(Math.cos(dir[p]) * nx + Math.sin(dir[p]) * ny) > .85) { hit++; power += Math.min(1, mag[p] / 60); break; } } }
+      power /= all || 1; return all < m * .5 ? 0 : hit / all; };
+    // Hinter einer echten Blattecke geht die Kante nicht weiter, eine Tisch- oder Tabellenlinie schon.
+    const beyond = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), l = Math.max(8, L * .12), q = [b[0] + (b[0] - a[0]) / L * l, b[1] + (b[1] - a[1]) / L * l], s = [b[0] + (b[0] - a[0]) / L * 4, b[1] + (b[1] - a[1]) / L * 4]; const v = support(s, q); return v > .75 ? v : 0; };
     let best = null, top = 0;
     for (let i = 0; i < upright.length; i++) for (let j = i + 1; j < upright.length; j++) for (let a = 0; a < level.length; a++) for (let b = a + 1; b < level.length; b++) {
       const q = [cross(upright[i], level[a]), cross(upright[j], level[a]), cross(upright[j], level[b]), cross(upright[i], level[b])];
       if (q.some(p => !p || p[0] < -W * .06 || p[1] < -H * .06 || p[0] > W * 1.06 || p[1] > H * 1.06)) continue;
       const o = this.order(q), area = this.area(o) / n; if (area < .12 || !this.convex(o)) continue;
-      const sides = o.map((p, z) => support(p, o[(z + 1) % 4])), low = Math.min(...sides);
-      if (low < .35) continue;
-      const score = (sides.reduce((u, v) => u + v) / 4 * .6 + low * .4) * Math.pow(area, .3);
+      const sides = []; let force = 0; for (let z = 0; z < 4; z++) { const v = support(o[z], o[(z + 1) % 4]); if (v < .5) break; sides.push(v); force += power / 4; }
+      if (sides.length < 4) continue;
+      const low = Math.min(...sides), len = z => Math.hypot(o[z][0] - o[(z + 1) % 4][0], o[z][1] - o[(z + 1) % 4][1]), u = len(0) + len(2), v = len(1) + len(3), ratio = Math.max(u, v) / Math.min(u, v);
+      let score = Math.pow(sides.reduce((a, b) => a + b) / 4 * .6 + low * .4, 2) * Math.pow(area, .4) * (1 + .2 * Math.exp(-Math.pow((ratio - 1.414) / .1, 2)));
+      if (score * (.35 + force) <= top) continue;
+      let on = 0; for (let z = 0; z < 4; z++) on += beyond(o[z], o[(z + 1) % 4]) + beyond(o[(z + 1) % 4], o[z]);
+      score *= (.35 + force) * (1 - .5 * on / 8);
       if (score > top) { top = score; best = o; }
     }
-    if (!best) return null;
+    if (!best || top < .46) return null; // unsicher: lieber nichts vorschlagen als falsch abschneiden
     return best.map(p => [Math.min(c.width, Math.max(0, (p[0] + .5) / k)), Math.min(c.height, Math.max(0, (p[1] + .5) / k))]);
   },
   order(q) {
@@ -93,7 +100,7 @@ const Scan = {
   convex(q) { let s = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4], z = Math.sign((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])); if (!z || (s && z !== s)) return false; s = z; } return true; },
 
   // Entzerrt das Viereck zu einem Rechteck.
-  warp(c, q, max = 2300) {
+  warp(c, q, max = 3508) {
     const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     let w = Math.max(len(q[0], q[1]), len(q[3], q[2])), h = Math.max(len(q[0], q[3]), len(q[1], q[2]));
     const ratio = Math.max(w, h) / Math.min(w, h); // knapp an A4? Dann genau A4.
@@ -114,7 +121,7 @@ const Scan = {
 
   // Gleicht Schatten aus und macht das Papier weiß. Farben (Stempel, Logos) bleiben erhalten.
   whiten(c) {
-    const w = c.width, h = c.height, x = c.getContext('2d', { willReadFrequently: true }), im = x.getImageData(0, 0, w, h), P = im.data, B = Math.max(24, Math.round(Math.max(w, h) / 36)), gw = Math.ceil(w / B), gh = Math.ceil(h / B);
+    const o = [0, 0, 0], w = c.width, h = c.height, x = c.getContext('2d', { willReadFrequently: true }), im = x.getImageData(0, 0, w, h), P = im.data, B = Math.max(24, Math.round(Math.max(w, h) / 36)), gw = Math.ceil(w / B), gh = Math.ceil(h / B);
     const grid = [0, 1, 2].map(ch => { const g = new Float32Array(gw * gh), hist = new Uint32Array(256);
       for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) { hist.fill(0); let n = 0;
         for (let y = gy * B; y < Math.min(h, gy * B + B); y += 2) for (let i = gx * B; i < Math.min(w, gx * B + B); i += 2) { hist[P[(y * w + i) * 4 + ch]]++; n++; }
@@ -123,10 +130,20 @@ const Scan = {
     // Dunkle Felder (Bilder, Balken) aus der hellen Umgebung ableiten, dann glätten
     const near = (g, R, f) => { const o = new Float32Array(g.length); for (let y = 0; y < gh; y++) for (let i = 0; i < gw; i++) { const l = []; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const X = i + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < gw && Y < gh) l.push(g[Y * gw + X]); } o[y * gw + i] = f(l); } return o; };
     const bg = grid.map(g => near(near(g, 2, l => l.sort((a, b) => a - b)[Math.floor(l.length * .8)]), 1, l => l.reduce((a, b) => a + b) / l.length));
+    // Dunkelster Ton je Feld: blasse Schrift wird stärker angehoben als kräftige.
+    const ink = near(Float32Array.from(grid[1], (_, z) => { const gx = z % gw, gy = z / gw | 0, l = []; for (let y = gy * B; y < Math.min(h, gy * B + B); y += 2) for (let i = gx * B; i < Math.min(w, gx * B + B); i += 2) l.push(P[(y * w + i) * 4 + 1]); l.sort((a, b) => a - b); return Math.min(.45, Math.max(.14, l[Math.floor(l.length * .02)] / Math.max(40, bg[1][z]) - .08)); }), 1, l => l.reduce((a, b) => a + b) / l.length);
     for (let y = 0, p = 0; y < h; y++) { const Y = Math.min(gh - 1.001, Math.max(0, (y + .5) / B - .5)), yi = Y | 0, fy = Y - yi, y2 = Math.min(gh - 1, yi + 1);
       for (let i = 0; i < w; i++, p += 4) { const X = Math.min(gw - 1.001, Math.max(0, (i + .5) / B - .5)), xi = X | 0, fx = X - xi, x2 = Math.min(gw - 1, xi + 1);
-        for (let ch = 0; ch < 3; ch++) { const g = bg[ch], b = (g[yi * gw + xi] * (1 - fx) + g[yi * gw + x2] * fx) * (1 - fy) + (g[y2 * gw + xi] * (1 - fx) + g[y2 * gw + x2] * fx) * fy; const v = P[p + ch] / Math.max(40, b); P[p + ch] = v >= .93 ? 255 : Math.max(0, (v - .12) / .81) * 255; }
+        const d = (ink[yi * gw + xi] * (1 - fx) + ink[yi * gw + x2] * fx) * (1 - fy) + (ink[y2 * gw + xi] * (1 - fx) + ink[y2 * gw + x2] * fx) * fy;
+        for (let ch = 0; ch < 3; ch++) { const g = bg[ch], b = (g[yi * gw + xi] * (1 - fx) + g[yi * gw + x2] * fx) * (1 - fy) + (g[y2 * gw + xi] * (1 - fx) + g[y2 * gw + x2] * fx) * fy; o[ch] = P[p + ch] / Math.max(40, b); }
+        // Papierrauschen wird weiß, graue Töne werden neutral, Farbe (Stempel, Unterschrift) bleibt.
+        const m = (o[0] + o[1] + o[2]) / 3, hue = Math.max(o[0], o[1], o[2]) - Math.min(o[0], o[1], o[2]), keep = Math.min(1, Math.max(0, (hue - .07) / .08));
+        for (let ch = 0; ch < 3; ch++) { const v = Math.min(1, Math.max(0, (m + (o[ch] - m) * keep - d) / (.91 - d))); P[p + ch] = 255 * Math.pow(v, 1.4); }
       } }
+    // Dunkle Streifen vom Untergrund am Seitenrand entfernen
+    const strip = (start, step, max) => { for (let j = 0, p = start; j < max && P[p] + P[p + 1] + P[p + 2] < 600; j++, p += step) P[p] = P[p + 1] = P[p + 2] = 255; }, mw = Math.round(w * .015), mh = Math.round(h * .012);
+    for (let y = 0; y < h; y++) { strip(y * w * 4, 4, mw); strip((y * w + w - 1) * 4, -4, mw); }
+    for (let i = 0; i < w; i++) { strip(i * 4, w * 4, mh); strip(((h - 1) * w + i) * 4, -w * 4, mh); }
     x.putImageData(im, 0, 0); return c;
   },
   jpeg(c, q = .82) { return new Promise((ok, no) => c.toBlob(b => b ? b.arrayBuffer().then(ok, no) : no(new Error('Bild zu groß')), 'image/jpeg', q)); },

@@ -3,7 +3,7 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
-const VERSION = '5';
+const VERSION = '6';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
@@ -76,7 +76,7 @@ const screens = {
    <div class="path">${svg('folder')}<span>${crumb(t.path)}${/^https:/.test(W[t.id] || '') ? `<br><a href="${esc(W[t.id])}" target="_blank" rel="noopener">Ordner in OneDrive öffnen</a>` : ''}</span></div>
    ${missing(t) ? `<p>Dieser Ordner wurde in OneDrive gelöscht. Lege ihn neu an oder wähle über den Stift einen anderen.</p><button class="btn" style="margin-top:14px" data-a="recreate">Ordner neu anlegen</button>` : `
    <button class="btn" data-a="pick" data-v="scan">${u('scan')}Dokument scannen</button>
-   <p class="hint">Öffnet die Kamera. Mehrere Seiten werden zu einem PDF.</p>
+   <p class="hint">Blatt flach auf einen dunklen Tisch legen. Alle vier Ecken müssen im Bild sein. Mehrere Seiten werden zu einem PDF.</p>
    <button class="btn two" data-a="pick" data-v="file">${u('up')}Foto oder Datei wählen</button>
    ${t.need ? '' : `<button class="sw" role="switch" aria-checked="${!!t.closed}" data-a="closed" style="border:0;margin-top:14px;font-weight:600">Kachel ist abgeschlossen<i></i></button>`}
    ${waiting(t.id).length ? `<h3>Nur auf diesem iPhone (${waiting(t.id).length})</h3>${waiting(t.id).map(o => `<div class="row">${svg('file-text')}<span>${esc(o.name)}<small class="bad">${esc(o.err || 'Noch nicht hochgeladen')}</small></span><button class="ib" data-a="asklocal" data-v="${esc(o.key)}" aria-label="${esc(o.name)} verwerfen">${u('bin')}</button></div>`).join('')}<button class="btn" style="margin-top:12px" data-a="send" data-v="${esc(t.id)}">${V.busy === SENDING ? SENDING : 'Jetzt nach OneDrive hochladen'}</button>` : ''}
@@ -115,10 +115,10 @@ const sheets = {
   askfile: () => wrap('Datei löschen?', `<p>„${esc(V.d.name)}“ wird in OneDrive in den Papierkorb verschoben.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="rmfile">${V.busy ? esc(V.busy) : 'Datei löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
   askout: () => wrap('Abmelden?', `<p>Die Dokumente und Kacheln in OneDrive bleiben erhalten.${O.length || P.pages.length ? ' <b>Noch nicht hochgeladene Dokumente auf diesem iPhone gehen verloren.</b>' : ''}</p>${go('Abmelden', 'dologout')}`),
   crop: () => wrap(P.pages.length ? `Seite ${P.pages.length + 1}` : 'Blatt zuschneiden', `<div id="crop"></div>
-   <p class="hint">${P.found ? 'Blatt erkannt. Bei Bedarf die Ecken verschieben.' : 'Kein Blattrand erkannt. Bitte die Ecken auf das Blatt ziehen.'}</p>
+   <p class="hint${P.found && !P.edge ? '' : ' alert'}">${!P.found ? 'Blattrand nicht sicher erkannt. Lege das Blatt flach auf einen dunklen Tisch, ohne andere Blätter darunter, und nimm es mit allen vier Ecken neu auf. Oder zieh die Ecken selbst.' : P.edge ? 'Das Blatt reicht bis an den Bildrand. Fehlt etwas, bitte mit etwas mehr Abstand neu aufnehmen.' : 'Blatt erkannt. Bei Bedarf die Ecken verschieben.'}</p>
    <button class="sw" role="switch" aria-checked="${P.white}" data-a="white" style="margin-top:4px">Papier weiß machen<i></i></button>
-   <div style="display:flex;gap:10px;margin-top:6px"><button class="btn two" style="margin:0" data-a="turn">Drehen</button><button class="btn two" style="margin:0" data-a="pick" data-v="scan">Neu aufnehmen</button></div>
-   <button class="btn" style="margin-top:10px" data-a="takepage">${V.busy ? esc(V.busy) : 'Seite übernehmen'}</button>`),
+   <div style="display:flex;gap:10px;margin-top:6px"><button class="btn two" style="margin:0" data-a="turn">Drehen</button><button class="btn two" style="margin:0" data-a="${P.found ? 'pick' : 'takepage'}" data-v="scan">${P.found ? 'Neu aufnehmen' : 'So übernehmen'}</button></div>
+   <button class="btn" style="margin-top:10px" data-a="${P.found ? 'takepage' : 'pick'}" data-v="scan">${V.busy ? esc(V.busy) : P.found ? 'Seite übernehmen' : 'Neu aufnehmen'}</button>`),
   pages: () => wrap(P.pages.length === 1 ? '1 Seite' : `${P.pages.length} Seiten`, `<div class="pages">${P.pages.map((p, i) => `<figure><img src="${p.url}" alt="Seite ${i + 1}"><button class="ib" data-a="rmpage" data-v="${i}" aria-label="Seite ${i + 1} entfernen">${u('bin')}</button><figcaption>${i + 1}</figcaption></figure>`).join('')}</div>
    <button class="btn two" data-a="pick" data-v="scan">${u('plus')}Weitere Seite</button><button class="btn" style="margin-top:10px" data-a="makepdf">Fertig</button>`),
   askscan: () => wrap('Scan verwerfen?', `<p>${P.pages.length === 1 ? 'Die aufgenommene Seite geht' : 'Die aufgenommenen Seiten gehen'} verloren.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="dropscan">Verwerfen</button><button class="btn two" data-a="topages">Weiter scannen</button>`),
@@ -255,7 +255,7 @@ async function send(list) {
 /* ---------- Scan ---------- */
 function mountCrop() {
   const box = document.getElementById('crop'), c = P.photo, NS = 'http://www.w3.org/2000/svg';
-  box.append(c);
+  box.append(c); if (!P.found || P.edge) c.style.maxHeight = '40dvh';
   const g = document.createElementNS(NS, 'svg'); g.setAttribute('viewBox', `0 0 ${c.width} ${c.height}`);
   const scale = c.width / (c.getBoundingClientRect().width || 340), poly = document.createElementNS(NS, 'polygon');
   poly.setAttribute('stroke-width', 3 * scale); g.append(poly);
@@ -271,8 +271,9 @@ function mountCrop() {
   box.append(g, lens); place();
 }
 function findSheet() {
-  const c = P.photo, q = Scan.detect(c), x = c.width * .06, y = c.height * .06;
-  P.found = !!q; P.quad = q || [[x, y], [c.width - x, y], [c.width - x, c.height - y], [x, c.height - y]];
+  const c = P.photo, q = Scan.detect(c), W = c.width, H = c.height;
+  P.found = !!q; P.quad = q || [[0, 0], [W, 0], [W, H], [0, H]]; // ohne Fund nichts abschneiden
+  P.edge = !!q && q.some(([X, Y]) => X < W * .004 || Y < H * .004 || X > W * .996 || Y > H * .996);
 }
 async function photoTaken(file) {
   try { P.photo = await Scan.photo(file); findSheet(); V.d = {}; V.error = ''; V.sheet = 'crop'; }
@@ -291,7 +292,7 @@ const A = {
   takepage: () => work('Wird bearbeitet …', async () => {
     await new Promise(ok => setTimeout(ok, 30));
     let c = Scan.warp(P.photo, P.quad); if (P.white) c = Scan.whiten(c);
-    P.pages.push(pageOf({ jpg: await Scan.jpeg(c), w: c.width, h: c.height })); P.photo = null; await keepPages(); V.sheet = 'pages';
+    P.pages.push(pageOf({ jpg: await Scan.jpeg(c), w: c.width, h: c.height })); P.photo.width = c.width = 0; P.photo = null; await keepPages(); V.sheet = 'pages';
   }),
   rmpage(v) { URL.revokeObjectURL(P.pages.splice(+v, 1)[0].url); keepPages(); if (!P.pages.length) shut(); },
   topages() { V.sheet = 'pages'; }, dropscan() { dropPages(); shut(); },
@@ -395,7 +396,7 @@ document.getElementById('inputs').addEventListener('change', async e => {
   await offer(items, items.length < list.length ? 'Eine Datei war leer und wurde ausgelassen.' : ''); draw();
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && V.sheet) { A.close(); draw(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && V.screen === 'home' && !V.sheet && !V.busy) refresh().then(resend); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && C && !V.sheet && !V.busy && V.screen !== 'setup') refresh().then(resend); });
 const resend = () => { const l = O.filter(o => o.go); if (l.length && C && !V.login && !V.error && !V.sheet && !V.busy) return work(SENDING, () => send(l)); };
 
 (async () => {
