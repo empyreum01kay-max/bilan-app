@@ -21,6 +21,7 @@ const Pending = {
 
 const Auth = {
   scopes: ['User.Read', 'Files.ReadWrite'],
+  claims: '', // zusätzliche Forderung von Microsoft, z. B. nach geänderten Sicherheitsangaben
   direct: null, // Token aus der letzten Anmeldung, falls der Zwischenspeicher von MSAL nicht lesbar ist
   problem: '',
   async init() {
@@ -40,12 +41,16 @@ const Auth = {
     else if (pending) this.problem = 'Die Anmeldung wurde unterbrochen, bevor Microsoft geantwortet hat (Code A2). Bitte versuche es noch einmal und bleibe dabei möglichst in dieser App.';
     return this.account;
   },
-  login() {
+  // other = true: Kontoauswahl von Microsoft zeigen, statt das letzte Konto wieder zu nehmen.
+  login(other = false) {
+    const claims = this.claims ? { claims: this.claims } : {};
+    if (other) { this.forget(); return this.app.loginRedirect({ scopes: this.scopes, prompt: 'select_account' }); }
     let hint = this.account && this.account.username;
     try { hint ||= localStorage.getItem('bilan.user'); } catch {}
-    return this.app.loginRedirect({ scopes: this.scopes, ...(hint ? { loginHint: hint } : {}) });
+    return this.app.loginRedirect({ scopes: this.scopes, ...claims, ...(hint ? { loginHint: hint } : {}) });
   },
-  logout() { this.direct = null; localStorage.removeItem('bilan.user'); return this.app.logoutRedirect({ account: this.account }); },
+  forget() { this.direct = null; this.claims = ''; try { localStorage.removeItem('bilan.user'); } catch {} this.app.setActiveAccount(null); },
+  logout() { this.forget(); return this.app.logoutRedirect({ account: this.account }); },
   async token(forceRefresh = false) {
     if (!this.account) throw new NeedLogin('Bitte anmelden');
     if (!forceRefresh && this.direct && Date.now() < this.direct.until) return this.direct.token;
@@ -71,13 +76,25 @@ const Drive = {
       try {
         r = await fetch(path.startsWith('https://graph.microsoft.com/') ? path : this.base + path, { method, body, cache: 'no-store', headers: { Authorization: 'Bearer ' + token, ...(body !== undefined ? { 'Content-Type': type } : {}), ...headers } });
       } catch { throw new GraphError(0, 'Keine Verbindung zu OneDrive'); }
-      if (r.status === 401) { if (renewed) throw new NeedLogin('OneDrive hat die Anmeldung abgelehnt (401)'); renewed = true; continue; }
+      if (r.status === 401) { if (renewed) throw await this.refused(r, token); renewed = true; continue; }
       if ((r.status === 429 || r.status === 503) && attempt < 3) { await new Promise(ok => setTimeout(ok, Math.min(20, +r.headers.get('Retry-After') || 2 ** attempt) * 1000)); continue; }
       if (r.status === 204) return null;
       const data = await r.json().catch(() => null);
       if (!r.ok) throw new GraphError(r.status, (data && data.error && data.error.message) || 'OneDrive-Fehler ' + r.status);
       return data;
     }
+  },
+
+  // Zwei Ablehnungen hintereinander: herausfinden, ob das Konto oder nur OneDrive das Problem ist.
+  async refused(r, token) {
+    const head = r.headers.get('WWW-Authenticate') || '', claims = /claims="([^"]+)"/.exec(head), body = await r.json().catch(() => null), err = (body && body.error) || {};
+    if (claims) { try { Auth.claims = atob(claims[1]); } catch {} }
+    let me = 0;
+    try { me = (await fetch(this.base + '/me?$select=id', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })).status; } catch {}
+    const who = (Auth.account && Auth.account.username) || 'unbekannt', id = (err.innerError && err.innerError['request-id']) || '';
+    const detail = `[401 ${err.code || 'ohne Code'}${err.message ? ': ' + String(err.message).slice(0, 160) : ''}; Profil ${me}${claims ? '; Zusatzprüfung verlangt' : ''}${id ? '; ' + id : ''}]`;
+    const text = claims ? 'Microsoft verlangt eine erneute Bestätigung. Bitte melde dich noch einmal an.' : me === 200 ? 'Die Anmeldung ist gültig, aber OneDrive lehnt dieses Konto ab. Vermutlich hat es kein OneDrive. Bitte mit dem Konto anmelden, in dessen OneDrive die Dokumente liegen.' : 'Microsoft hat die Anmeldung abgelehnt.';
+    return new NeedLogin(`${text} Angemeldet als ${who}. ${detail}`);
   },
 
   async children(id) {

@@ -74,7 +74,7 @@ label.f{display:block;font-weight:600;margin:16px 0 6px}
 .toast button{font-weight:700;min-height:44px;padding:0 12px}
 .view{padding-left:max(16px,calc(50vw - 430px));padding-right:max(16px,calc(50vw - 430px))}
 .center{display:flex;flex-direction:column;justify-content:center;gap:14px}.center h1{font-size:34px;line-height:1.08}
-.warn{background:light-dark(#fdeceb,#3a1b19);border-radius:14px;padding:12px 14px;margin-bottom:14px;display:flex;gap:12px;align-items:center}.warn span{flex:1}.warn button{font-weight:700;min-height:44px;padding:0 6px}
+.warn{background:light-dark(#fdeceb,#3a1b19);border-radius:14px;padding:12px 14px;margin-bottom:14px;display:flex;gap:12px;align-items:center}.warn{flex-wrap:wrap}.warn span{flex:1 1 200px;overflow-wrap:anywhere}.warn button{font-weight:700;min-height:44px;padding:0 6px}
 .row a{color:inherit;flex:1;overflow-wrap:anywhere;line-height:1.25;padding:12px 0}
 .busy{opacity:.6;pointer-events:none}.view .sw{border-bottom:1px solid var(--line);margin:0;font-weight:500}
 @media(min-width:700px){.sheet{left:50%;right:auto;width:520px;margin-left:-260px}}

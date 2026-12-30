@@ -3,7 +3,7 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
-const VERSION = '2';
+const VERSION = '3';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
@@ -41,11 +41,11 @@ const stash = {
 };
 
 /* ---------- Ansichten ---------- */
-const warn = () => V.login ? `<div class="warn" role="alert"><span>Die Anmeldung ist abgelaufen.</span><button data-a="login">Anmelden</button></div>` : V.error ? `<div class="warn" role="alert"><span>${esc(V.error)}</span><button data-a="refresh">Erneut</button></div>` : '';
+const warn = () => V.login ? `<div class="warn" role="alert"><span>${esc(V.why || 'Die Anmeldung ist abgelaufen.')}</span><button data-a="login">Anmelden</button><button data-a="other">Anderes Konto</button></div>` : V.error ? `<div class="warn" role="alert"><span>${esc(V.error)}</span><button data-a="refresh">Erneut</button></div>` : '';
 const screens = {
   start: () => `<div class="view center" id="v-start"><p class="sum" style="text-align:center">${V.error ? '' : 'Wird geladen …'}</p>${warn()}</div>`,
   config: () => `<div class="view center" id="v-config"><h1>Fast fertig</h1><p>In der Datei config.js fehlen noch die Anwendungs-ID und die Verzeichnis-ID aus der Microsoft-Registrierung.</p></div>`,
-  login: () => `<div class="view center" id="v-login"><h1>Bilan-Dokumente</h1><p>Melde dich mit dem Microsoft-Konto an, in dessen OneDrive die Dokumente liegen. Wähle „Angemeldet bleiben“.</p>${V.error ? `<div class="warn" role="alert"><span>${esc(V.error)}</span></div>` : ''}<button class="btn" data-a="login">Mit Microsoft anmelden</button><p class="hint">Version ${VERSION}</p></div>`,
+  login: () => `<div class="view center" id="v-login"><h1>Bilan-Dokumente</h1><p>Melde dich mit dem Microsoft-Konto an, in dessen OneDrive die Dokumente liegen. Wähle „Angemeldet bleiben“.</p>${V.error ? `<div class="warn" role="alert"><span>${esc(V.error)}</span></div>` : ''}<button class="btn" data-a="login">Mit Microsoft anmelden</button><button class="btn two" style="margin:0" data-a="other">Anderes Konto verwenden</button><p class="hint">Version ${VERSION}</p></div>`,
   setup: () => `<div class="view ${V.busy ? 'busy' : ''}" id="v-setup"><h1 style="font-size:30px;margin:10px 0 6px">Einrichten</h1>${warn()}
    <label class="f">Hauptordner in OneDrive</label><button class="row" data-a="pickbase">${svg('folder')}<span>${crumb(V.d.base)}</span>${u('right')}</button>
    <label class="f" for="sy">Erstes Jahr</label><input class="in" id="sy" data-k="year" inputmode="numeric" maxlength="4" value="${esc(V.d.year)}">
@@ -128,7 +128,7 @@ function say(text, undo) { clearTimeout(timer); toast = { text, undo }; timer = 
 /* ---------- Daten ---------- */
 const remember = () => { store.set('cache', { user: Auth.account && Auth.account.homeAccountId, C, F, year }); };
 function fail(e) {
-  if (e instanceof NeedLogin) { V.login = true; return e.message; }
+  if (e instanceof NeedLogin) { V.login = true; V.why = e.message; return e.message; }
   if (!(e instanceof GraphError)) console.error(e);
   return e.status === 0 ? e.message + '. Prüfe das Internet und versuche es erneut.' : e.status === 403 ? 'OneDrive verweigert den Zugriff. Prüfe die Freigabe der App bei Microsoft.' : e.status === 507 ? 'OneDrive ist voll.' : e instanceof GraphError ? e.message : 'Unerwarteter Fehler: ' + e.message;
 }
@@ -197,6 +197,7 @@ const keep = () => stash.set({ year, tile: V.tile, items: V.d.items });
 /* ---------- Aktionen ---------- */
 const A = {
   login: () => Auth.login().catch(e => { V.error = 'Anmeldung nicht möglich: ' + (e.errorCode || e.message); draw(); }),
+  other: () => Auth.login(true).catch(e => { V.error = 'Anmeldung nicht möglich: ' + (e.errorCode || e.message); draw(); }),
   logout() { V.sheet = 'askout'; }, async dologout() { localStorage.removeItem('bilan.cache'); await stash.clear(); await Auth.logout(); },
   refresh() { V.error = ''; return refresh(); },
   years() { V.sheet = 'years'; }, filter(v) { V.filter = v; },
@@ -281,7 +282,7 @@ const A = {
 };
 app.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]');
-  if (!b || b.disabled || (V.busy && b.dataset.a !== 'login')) return;
+  if (!b || b.disabled || (V.busy && !['login', 'other'].includes(b.dataset.a))) return;
   const r = A[b.dataset.a](b.dataset.v);
   if (r instanceof Promise) await r; else if (!['setup', 'savetile', 'mkdir'].includes(b.dataset.a)) draw();
 });
