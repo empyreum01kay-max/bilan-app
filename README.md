@@ -13,7 +13,7 @@ Welche Kacheln es gibt, steht in OneDrive in der Datei `Bilan-App/kacheln.json`.
 
 ## 2. Veröffentlichen
 
-Alle Dateien dieses Ordners auf einen Webspace mit https legen. Bei jeder neuen Version `CACHE` in `sw.js` hochzählen.
+Alle Dateien dieses Ordners auf einen Webspace mit https legen. Bei jeder neuen Version `CACHE` in `sw.js`, `VERSION` in `app.js` und `?v=` in `index.html` und `sw.js` hochzählen.
 
 ## 3. Auf dem iPhone
 

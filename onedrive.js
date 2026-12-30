@@ -2,32 +2,59 @@
 class NeedLogin extends Error {}
 class GraphError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
+// iOS kann bei Apps vom Home-Bildschirm den sessionStorage verlieren, während die Microsoft-Seite offen ist.
+// MSAL findet dann seine Anfrage nicht wieder und verwirft die Antwort ohne Fehler. Deshalb wird die laufende
+// Anfrage kurz im localStorage gesichert und bei der Rückkehr wiederhergestellt.
+const Pending = {
+  key: 'bilan.login', maxAge: 15 * 60000,
+  save() {
+    const data = {};
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith('msal.')) data[k] = sessionStorage.getItem(k);
+    try { localStorage.setItem(this.key, JSON.stringify({ at: Date.now(), data })); } catch {}
+  },
+  take() {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(this.key)); localStorage.removeItem(this.key); } catch {}
+    return p && Date.now() - p.at < this.maxAge ? p : null;
+  }
+};
+
 const Auth = {
   scopes: ['User.Read', 'Files.ReadWrite'],
+  direct: null, // Token aus der letzten Anmeldung, falls der Zwischenspeicher von MSAL nicht lesbar ist
+  problem: '',
   async init() {
+    const answered = /[#&](code|error)=/.test(location.hash), pending = Pending.take();
+    const lost = answered && !Object.keys(sessionStorage).some(k => k.endsWith('interaction.status'));
+    if (lost && pending) for (const [k, v] of Object.entries(pending.data)) sessionStorage.setItem(k, v);
     this.app = new msal.PublicClientApplication({
-      auth: { clientId: CONFIG.clientId, authority: 'https://login.microsoftonline.com/' + CONFIG.tenantId, redirectUri: new URL('./', location.href).href.split(/[?#]/)[0] },
+      auth: { clientId: CONFIG.clientId, authority: 'https://login.microsoftonline.com/' + CONFIG.tenantId, redirectUri: new URL('./', location.href).href.split(/[?#]/)[0], onRedirectNavigate: () => { Pending.save(); } },
       cache: { cacheLocation: 'localStorage' }
     });
     await this.app.initialize();
     const r = await this.app.handleRedirectPromise();
-    if (r && r.account) this.app.setActiveAccount(r.account);
-    this.account = this.app.getActiveAccount() || this.app.getAllAccounts()[0] || null;
+    if (r && r.account) { this.app.setActiveAccount(r.account); this.direct = { token: r.accessToken, until: +r.expiresOn - 60000 }; }
+    this.account = (r && r.account) || this.app.getActiveAccount() || this.app.getAllAccounts()[0] || null;
+    if (this.account) { try { localStorage.setItem('bilan.user', this.account.username); } catch {} }
+    else if (answered) this.problem = 'Microsoft hat geantwortet, aber die Anmeldung konnte nicht übernommen werden (Code A1).';
+    else if (pending) this.problem = 'Die Anmeldung wurde unterbrochen, bevor Microsoft geantwortet hat (Code A2). Bitte versuche es noch einmal und bleibe dabei möglichst in dieser App.';
     return this.account;
   },
   login() {
-    const hint = this.account && this.account.username;
-    return this.app.loginRedirect({ scopes: this.scopes, ...(hint ? { loginHint: hint } : { prompt: 'select_account' }) });
+    let hint = this.account && this.account.username;
+    try { hint ||= localStorage.getItem('bilan.user'); } catch {}
+    return this.app.loginRedirect({ scopes: this.scopes, ...(hint ? { loginHint: hint } : {}) });
   },
-  logout() { return this.app.logoutRedirect({ account: this.account }); },
+  logout() { this.direct = null; localStorage.removeItem('bilan.user'); return this.app.logoutRedirect({ account: this.account }); },
   async token(forceRefresh = false) {
     if (!this.account) throw new NeedLogin('Bitte anmelden');
+    if (!forceRefresh && this.direct && Date.now() < this.direct.until) return this.direct.token;
     try {
       const r = await this.app.acquireTokenSilent({ scopes: this.scopes, account: this.account, forceRefresh, cacheLookupPolicy: forceRefresh ? msal.CacheLookupPolicy.RefreshToken : msal.CacheLookupPolicy.AccessTokenAndRefreshToken });
       return r.accessToken;
     } catch (e) {
       if (!navigator.onLine || /network|no_network|post_request_failed/.test(e.errorCode || '')) throw new GraphError(0, 'Keine Verbindung');
-      throw new NeedLogin('Bitte neu anmelden');
+      throw new NeedLogin(`Bitte neu anmelden (${e.errorCode || e.name || 'unbekannt'})`);
     }
   }
 };
@@ -44,7 +71,7 @@ const Drive = {
       try {
         r = await fetch(path.startsWith('https://graph.microsoft.com/') ? path : this.base + path, { method, body, cache: 'no-store', headers: { Authorization: 'Bearer ' + token, ...(body !== undefined ? { 'Content-Type': type } : {}), ...headers } });
       } catch { throw new GraphError(0, 'Keine Verbindung zu OneDrive'); }
-      if (r.status === 401) { if (renewed) throw new NeedLogin('Bitte neu anmelden'); renewed = true; continue; }
+      if (r.status === 401) { if (renewed) throw new NeedLogin('OneDrive hat die Anmeldung abgelehnt (401)'); renewed = true; continue; }
       if ((r.status === 429 || r.status === 503) && attempt < 3) { await new Promise(ok => setTimeout(ok, Math.min(20, +r.headers.get('Retry-After') || 2 ** attempt) * 1000)); continue; }
       if (r.status === 204) return null;
       const data = await r.json().catch(() => null);

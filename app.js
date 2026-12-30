@@ -3,6 +3,7 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
+const VERSION = '2';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
@@ -44,7 +45,7 @@ const warn = () => V.login ? `<div class="warn" role="alert"><span>Die Anmeldung
 const screens = {
   start: () => `<div class="view center" id="v-start"><p class="sum" style="text-align:center">${V.error ? '' : 'Wird geladen …'}</p>${warn()}</div>`,
   config: () => `<div class="view center" id="v-config"><h1>Fast fertig</h1><p>In der Datei config.js fehlen noch die Anwendungs-ID und die Verzeichnis-ID aus der Microsoft-Registrierung.</p></div>`,
-  login: () => `<div class="view center" id="v-login"><h1>Bilan-Dokumente</h1><p>Melde dich mit dem Microsoft-Konto an, in dessen OneDrive die Dokumente liegen. Wähle „Angemeldet bleiben“.</p>${V.error ? warn() : ''}<button class="btn" data-a="login">Mit Microsoft anmelden</button></div>`,
+  login: () => `<div class="view center" id="v-login"><h1>Bilan-Dokumente</h1><p>Melde dich mit dem Microsoft-Konto an, in dessen OneDrive die Dokumente liegen. Wähle „Angemeldet bleiben“.</p>${V.error ? `<div class="warn" role="alert"><span>${esc(V.error)}</span></div>` : ''}<button class="btn" data-a="login">Mit Microsoft anmelden</button><p class="hint">Version ${VERSION}</p></div>`,
   setup: () => `<div class="view ${V.busy ? 'busy' : ''}" id="v-setup"><h1 style="font-size:30px;margin:10px 0 6px">Einrichten</h1>${warn()}
    <label class="f">Hauptordner in OneDrive</label><button class="row" data-a="pickbase">${svg('folder')}<span>${crumb(V.d.base)}</span>${u('right')}</button>
    <label class="f" for="sy">Erstes Jahr</label><input class="in" id="sy" data-k="year" inputmode="numeric" maxlength="4" value="${esc(V.d.year)}">
@@ -58,7 +59,7 @@ const screens = {
    <div class="seg">${[['alle', 'Alle'], ['offen', 'Offen'], ['fertig', 'Abgeschlossen']].map(([k, n]) => `<button data-a="filter" data-v="${k}" aria-pressed="${V.filter === k}">${n}</button>`).join('')}</div>
    <div class="grid">${list.map(t => `<button class="tile ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" aria-label="${esc(t.name)}, ${isDone(t) ? 'abgeschlossen' : 'offen'}${t.need ? `, ${files(t).length} von ${t.need}` : ''}"><span>${pic(t)}${isDone(t) ? u('check') : ''}</span><span><b lang="de">${esc(t.name)}</b><span class="num" style="display:block;margin-top:7px;min-height:21px">${count(t)}</span></span></button>`).join('')}
    <button class="tile add" data-a="new">${u('plus')}<b>Kachel hinzufügen</b></button></div>
-   <p class="note">${esc(Auth.account && Auth.account.username)}<br><button data-a="refresh" style="text-decoration:underline;min-height:44px;padding:0 8px">Aktualisieren</button><button data-a="logout" style="text-decoration:underline;min-height:44px;padding:0 8px">Abmelden</button></p></div>`;
+   <p class="note">${esc(Auth.account && Auth.account.username)}<br><button data-a="refresh" style="text-decoration:underline;min-height:44px;padding:0 8px">Aktualisieren</button><button data-a="logout" style="text-decoration:underline;min-height:44px;padding:0 8px">Abmelden</button><br>Version ${VERSION}</p></div>`;
   },
   detail() {
     const t = cur(), fs = files(t);
@@ -163,7 +164,7 @@ function refresh() {
       if (!V.sheet) draw();
       await each(tiles(), 5, loadFiles);
       remember();
-    } catch (e) { const m = fail(e); if (!V.login) V.error = m; if (V.login && !C) { V.screen = 'login'; V.login = false; } }
+    } catch (e) { const m = fail(e); if (!V.login) V.error = m; if (V.login && !C) { V.screen = 'login'; V.login = false; V.error = m; } }
     finally { loading = null; if (!V.busy && V.sheet !== 'edit') draw(); }
   })();
 }
@@ -312,7 +313,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && V.
   if (!CONFIG.clientId || !CONFIG.tenantId) { V.screen = 'config'; return draw(); }
   draw();
   try { await Auth.init(); } catch (e) { V.screen = 'login'; V.error = 'Anmeldung fehlgeschlagen: ' + (e.errorCode || e.message); return draw(); }
-  if (!Auth.account) { V.screen = 'login'; return draw(); }
+  if (!Auth.account) { V.screen = 'login'; V.error = Auth.problem; return draw(); }
   const c = store.get('cache');
   if (c && c.C && c.user === Auth.account.homeAccountId) { C = c.C; F = c.F || {}; year = c.year; V.screen = 'home'; draw(); }
   await refresh();
