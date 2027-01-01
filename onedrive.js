@@ -144,6 +144,7 @@ const Drive = {
   },
   // Verschiebt Datei oder Ordner. Die Kennung bleibt gleich, bei Namensgleichheit meldet OneDrive 409.
   move(id, parent) { return this.call('/me/drive/items/' + id, { method: 'PATCH', body: JSON.stringify({ parentReference: { id: parent } }) }); },
+  rename(id, name) { return this.call('/me/drive/items/' + id, { method: 'PATCH', body: JSON.stringify({ name }) }); },
   remove(id) { return this.call('/me/drive/items/' + id, { method: 'DELETE' }); },
 
   async read(at) {

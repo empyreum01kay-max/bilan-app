@@ -3,7 +3,7 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
-const VERSION = '7';
+const VERSION = '8';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
@@ -96,7 +96,7 @@ const screens = {
    ${V.list ? `<div class="lines">${list.map(t => `<button class="line ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" ${say(t)}>${pic(t)}<span lang="de">${esc(t.name)}${mark(t)}</span><span class="num">${count(t) || (isDone(t) ? '' : '–')}</span>${u(isDone(t) ? 'check' : 'right')}</button>`).join('')}</div><button class="btn two" data-a="new">${u('plus')}Kachel hinzufügen</button>`
     : `<div class="grid">${list.map(t => `<button class="tile ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" ${say(t)}><span>${pic(t)}${isDone(t) ? u('check') : ''}</span><span><b lang="de">${esc(t.name)}</b><span class="num" style="display:block;margin-top:7px;min-height:21px">${count(t)}</span></span>${mark(t)}</button>`).join('')}
    ${V.find.trim() ? '' : `<button class="tile add" data-a="new">${u('plus')}<b>Kachel hinzufügen</b></button>`}</div>`}
-   ${free.length ? `<h3>Direkt im Ordner (${free.length})</h3><p class="hint" style="margin-top:0">${all.length ? 'Diese Dateien liegen noch in keiner Kachel. Tippe auf den Ordner, um sie einzusortieren.' : 'Lege zuerst Kacheln an, dann kannst du diese Dateien einsortieren.'}</p>${free.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}</a><button class="ib" data-a="sortfile" data-v="${esc(f.id)}" aria-label="${esc(f.name)} einsortieren" ${all.length ? '' : 'disabled'}>${svg('folder-input')}</button></div>`).join('')}` : ''}
+   ${free.length ? `<h3>Direkt im Ordner (${free.length})</h3><p class="hint" style="margin-top:0">${all.length ? 'Diese Dateien liegen noch in keiner Kachel. Tippe auf den Stift, um sie einzusortieren oder umzubenennen.' : 'Lege zuerst Kacheln an, dann kannst du diese Dateien einsortieren.'}</p>${free.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}</a><button class="ib" data-a="file" data-v="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten">${u('edit')}</button></div>`).join('')}` : ''}
    ${foot()}</div>`;
   },
   detail() {
@@ -113,7 +113,7 @@ const screens = {
    ${t.need ? '' : `<button class="sw" role="switch" aria-checked="${!!t.closed}" data-a="closed" style="border:0;margin-top:14px;font-weight:600">Kachel ist abgeschlossen<i></i></button>`}
    ${waiting(t.id).length ? `<h3>Nur auf diesem iPhone (${waiting(t.id).length})</h3>${waiting(t.id).map(o => `<div class="row">${svg('file-text')}<span>${esc(o.name)}<small class="bad">${esc(o.err || 'Noch nicht hochgeladen')}</small></span><button class="ib" data-a="asklocal" data-v="${esc(o.key)}" aria-label="${esc(o.name)} verwerfen">${u('bin')}</button></div>`).join('')}<button class="btn" style="margin-top:12px" data-a="send" data-v="${esc(t.id)}">${V.busy === SENDING ? SENDING : 'Jetzt nach OneDrive hochladen'}</button>` : ''}
    <h3>${!F[t.id] ? 'Wird geladen …' : fs.length ? `In OneDrive (${fs.length})` : 'Noch nichts in OneDrive'}</h3>
-   ${fs.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}<small class="ok">${u('check')}In OneDrive${f.size ? ` · ${size(f.size)}` : ''}</small></a><button class="ib" data-a="askfile" data-v="${esc(f.id)}" aria-label="${esc(f.name)} löschen">${u('bin')}</button></div>`).join('')}`}</div>`;
+   ${fs.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}<small class="ok">${u('check')}In OneDrive${f.size ? ` · ${size(f.size)}` : ''}</small></a><button class="ib" data-a="file" data-v="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten">${u('edit')}</button></div>`).join('')}`}</div>`;
   }
 };
 const wrap = (title, body, back) => `<button class="shade" data-a="close" aria-label="Schließen" tabindex="-1"></button><section class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="top">${back ? `<button class="ib" data-a="${back}" aria-label="Zurück">${u('back')}</button>` : ''}<h2 style="flex:1">${esc(title)}</h2><button class="ib" data-a="close" aria-label="Schließen">${u('x')}</button></div><div class="${V.busy ? 'busy' : ''}">${body}</div>${V.d.err ? `<p class="hint" role="alert" style="color:var(--red)">${esc(V.d.err)}</p>` : ''}${V.login ? '<button class="btn two" data-a="login">Neu anmelden</button>' : ''}</section>`;
@@ -156,7 +156,9 @@ const sheets = {
    <button class="btn two" data-a="tickall">${V.d.on.length === inGroup('').length ? 'Keine auswählen' : 'Alle auswählen'}</button>${go(V.d.on.length ? `${V.d.on.length} ${V.d.on.length === 1 ? 'Kachel' : 'Kacheln'} verschieben` : 'Kacheln auswählen', 'doassign', V.d.on.length && V.d.g ? '' : 'disabled')}<p class="hint">Die Ordner in OneDrive ziehen mit allen Dateien um.</p>`),
   movefile: () => wrap('Datei einsortieren', `<p>„${esc(V.d.name)}“ verschieben nach:</p>${[...groups(), { id: '', name: 'Nicht zugeordnet' }].sort((a, b) => (b.id === V.group) - (a.id === V.group)).map(g => { const l = inGroup(g.id).filter(t => t.id !== V.tile && !missing(t)); return l.length ? `${groups().length ? `<h3>${esc(g.name)}</h3>` : ''}${l.map(t => `<button class="row" data-a="domovefile" data-v="${esc(t.id)}">${pic(t)}<span>${esc(t.name)}</span>${u('right')}</button>`).join('')}` : ''; }).join('')}${V.busy ? `<p class="hint">${esc(V.busy)}</p>` : ''}`),
   askdel: () => wrap('Kachel löschen?', `<p>„${esc(V.d.name)}“ verschwindet aus ${year}. Der Ordner und die Dateien in OneDrive bleiben erhalten.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="del">${V.busy ? esc(V.busy) : 'Kachel löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
-  askfile: () => wrap('Datei löschen?', `<p>„${esc(V.d.name)}“ wird in OneDrive in den Papierkorb verschoben.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="rmfile">${V.busy ? esc(V.busy) : 'Datei löschen'}</button><button class="btn two" data-a="sortfile" data-v="${esc(V.d.file)}">Stattdessen in eine andere Kachel</button><button class="btn two" data-a="close">Abbrechen</button>`),
+  file: () => wrap('Datei bearbeiten', `<label class="f" for="fname" style="margin-top:4px">Dateiname</label><div style="display:flex;align-items:center;gap:8px"><input class="in" id="fname" data-k="stem" value="${esc(V.d.stem)}" autocomplete="off" enterkeyhint="done"><b style="flex:none">${esc(V.d.ext)}</b></div>
+   ${go('Umbenennen', 'rename')}<button class="btn two" data-a="sortfile">${svg('folder-input')}In eine andere Kachel verschieben</button><button class="btn bad" data-a="askfile">${u('bin')}Datei löschen</button>`),
+  askfile: () => wrap('Datei löschen?', `<p>„${esc(V.d.name)}“ wird in OneDrive in den Papierkorb verschoben.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="rmfile">${V.busy ? esc(V.busy) : 'Datei löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
   askout: () => wrap('Abmelden?', `<p>Die Dokumente und Kacheln in OneDrive bleiben erhalten.${O.length || P.pages.length ? ' <b>Noch nicht hochgeladene Dokumente auf diesem iPhone gehen verloren.</b>' : ''}</p>${go('Abmelden', 'dologout')}`),
   crop: () => wrap(P.pages.length ? `Seite ${P.pages.length + 1}` : 'Blatt zuschneiden', `<div id="crop"></div>
    <p class="hint${P.found && !P.edge ? '' : ' alert'}">${!P.found ? 'Blattrand nicht sicher erkannt. Lege das Blatt flach auf einen dunklen Tisch, ohne andere Blätter darunter, und nimm es mit allen vier Ecken neu auf. Oder zieh die Ecken selbst.' : P.edge ? 'Das Blatt reicht bis an den Bildrand. Fehlt etwas, bitte mit etwas mehr Abstand neu aufnehmen.' : 'Blatt erkannt. Bei Bedarf die Ecken verschieben.'}</p>
@@ -247,6 +249,8 @@ async function work(label, fn) {
 }
 const shut = () => { V.sheet = null; V.d = {}; };
 const auto = (name, y = year, g = '') => `${groupOf(g) ? gpath(groupOf(g), y) : `${C.base}/${y}`}/${slug(name)}`;
+// Wo die gerade gezeigten Dateien liegen: in der offenen Kachel oder lose in der Hauptkachel.
+const place = () => { const t = V.tile && cur(), g = groupOf(V.group); return t ? { list: files(t), load: () => loadFiles(t) } : { list: g ? loose(g) : [], load: () => g ? loadLoose(g) : null }; };
 const loadLoose = g => loadFiles({ id: 'g' + g.id, folder: g.folders[year] });
 // Ordner einer Hauptkachel im Jahr. Fehlt er noch, wird er angelegt.
 async function groupFolder(g, y = year) {
@@ -435,12 +439,12 @@ const A = {
     for (const id of on) { await moveTile(id, g); V.d.on = V.d.on.filter(x => x !== id); }
     remember(); shut(); if (!inGroup('').length) V.group = null; say(`${n} ${n === 1 ? 'Kachel' : 'Kacheln'} nach ${groupOf(g).name} verschoben`);
   }),
-  sortfile(v) { const f = V.tile ? files(cur()).find(f => f.id === v) : loose(groupOf(V.group)).find(f => f.id === v); if (!f) return; V.sheet = 'movefile'; V.d = { file: v, name: f.name }; },
+  sortfile() { V.sheet = 'movefile'; },
   domovefile(v) {
-    const t = every().find(t => t.id === v), { file, name } = V.d, from = V.tile ? cur() : null, g = groupOf(V.group);
+    const t = every().find(t => t.id === v), { file, name } = V.d, at = place();
     return work('Wird verschoben …', async () => {
       try { await Drive.move(file, t.folder); } catch (e) { if (e.status === 409) throw new GraphError(409, `In „${t.name}“ gibt es schon eine Datei mit dem Namen „${name}“`); throw e; }
-      await loadFiles(t); if (from) await loadFiles(from); else if (g) await loadLoose(g);
+      await loadFiles(t); await at.load();
       remember(); shut(); say(`Nach ${t.name} verschoben`);
     });
   },
@@ -503,8 +507,18 @@ const A = {
   undo: () => { const f = toast && toast.undo; toast = null; return f && work('…', f); },
   closed: () => { const id = V.tile, y = year, to = !cur().closed; return work('…', () => change(c => { const t = c.years[y].find(t => t.id === id); if (t) t.closed = to; })); },
   recreate: () => { const t = cur(), y = year; return work('…', async () => { const folder = await Drive.path(t.path); await change(c => { const x = c.years[y].find(x => x.id === t.id); if (x) x.folder = folder; }); await loadFiles(cur()); }); },
-  askfile(v) { const f = files(cur()).find(f => f.id === v); V.sheet = 'askfile'; V.d = { file: v, name: f.name }; },
-  rmfile: () => { const t = cur(), id = V.d.file; return work('Wird gelöscht …', async () => { await Drive.remove(id).catch(e => { if (e.status !== 404) throw e; }); await loadFiles(t); remember(); shut(); say('In den OneDrive-Papierkorb verschoben'); }); },
+  file(v) { const f = place().list.find(f => f.id === v); if (!f) return; const ext = (/\.[^.\s]{1,8}$/.exec(f.name) || [''])[0]; V.sheet = 'file'; V.d = { file: v, name: f.name, ext, stem: f.name.slice(0, f.name.length - ext.length) }; },
+  askfile() { V.sheet = 'askfile'; },
+  rename() {
+    const d = V.d, at = place(), stem = clean(d.stem), name = stem + d.ext;
+    if (!stem) { document.getElementById('fname').focus(); return; }
+    if (name === d.name) { shut(); draw(); return; }
+    return work('Wird umbenannt …', async () => {
+      try { await Drive.rename(d.file, name); } catch (e) { if (e.status === 409) throw new GraphError(409, `„${name}“ gibt es hier schon`); throw e; }
+      await at.load(); remember(); shut(); say('Datei umbenannt');
+    });
+  },
+  rmfile: () => { const at = place(), id = V.d.file; return work('Wird gelöscht …', async () => { await Drive.remove(id).catch(e => { if (e.status !== 404) throw e; }); await at.load(); remember(); shut(); say('In den OneDrive-Papierkorb verschoben'); }); },
   upload: () => { const l = V.d.items; return work(SENDING, () => send(l)); },
   send(v) { const l = v ? waiting(v) : O; V.error = ''; return work(SENDING, () => send(l)); },
   asklocal(v) { const o = O.find(o => o.key === v); if (!o) return; V.sheet = 'asklocal'; V.d = { key: v, name: o.name }; },
@@ -514,7 +528,7 @@ app.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]');
   if (!b || b.disabled || (V.busy && !['login', 'other'].includes(b.dataset.a))) return;
   const r = A[b.dataset.a](b.dataset.v);
-  if (r instanceof Promise) await r; else if (!['setup', 'savetile', 'mkdir'].includes(b.dataset.a)) draw();
+  if (r instanceof Promise) await r; else if (!['setup', 'savetile', 'savegroup', 'mkdir', 'rename'].includes(b.dataset.a)) draw();
 });
 app.addEventListener('input', e => { const i = e.target; if (i.id === 'find') { V.find = i.value; return draw(); } if (i.dataset.k) V.d[i.dataset.k] = i.value; if (i.dataset.n) V.d.items[+i.dataset.n].name = i.value; });
 document.getElementById('inputs').addEventListener('change', async e => {
