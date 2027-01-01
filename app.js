@@ -3,7 +3,7 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
-const VERSION = '8';
+const VERSION = '9';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
@@ -80,6 +80,7 @@ const screens = {
    <p class="sum">${ok} von ${all.length} Kacheln abgeschlossen</p>${warn()}${outbox()}
    ${groups().map(g => { const l = inGroup(g.id), n = l.filter(isDone).length, done = l.length > 0 && n === l.length, w = l.reduce((a, t) => a + waiting(t.id).length, 0), free = loose(g).length;
       return `<button class="root ${done ? 'done' : ''}" data-a="group" data-v="${esc(g.id)}">${pic(g)}<span><b>${esc(g.name)}</b><small>${l.length ? `${n} von ${l.length} fertig` : 'Noch keine Kacheln'}${free ? ` · ${free} ${free === 1 ? 'Datei' : 'Dateien'} einzusortieren` : ''}${w ? ` · ${w} nur auf iPhone` : ''}</small>${l.length ? `<i class="bar"><i style="width:${Math.round(n / l.length * 100)}%"></i></i>` : ''}</span>${u(done ? 'check' : 'right')}</button>`; }).join('')}
+   <button class="btn two" data-a="envoi">${svg('send')}Unterlagen übermitteln</button>
    ${rest.length ? `<h3>Noch nicht zugeordnet</h3><button class="row" data-a="group" data-v="">${svg('folder')}<span>${rest.length} ${rest.length === 1 ? 'Kachel' : 'Kacheln'}<small>${esc(rest.map(t => t.name).join(', '))}</small></span>${u('right')}</button><button class="btn two" data-a="assign">Einer Hauptkachel zuordnen</button>` : ''}
    ${foot()}</div>`;
   },
@@ -96,6 +97,7 @@ const screens = {
    ${V.list ? `<div class="lines">${list.map(t => `<button class="line ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" ${say(t)}>${pic(t)}<span lang="de">${esc(t.name)}${mark(t)}</span><span class="num">${count(t) || (isDone(t) ? '' : '–')}</span>${u(isDone(t) ? 'check' : 'right')}</button>`).join('')}</div><button class="btn two" data-a="new">${u('plus')}Kachel hinzufügen</button>`
     : `<div class="grid">${list.map(t => `<button class="tile ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" ${say(t)}><span>${pic(t)}${isDone(t) ? u('check') : ''}</span><span><b lang="de">${esc(t.name)}</b><span class="num" style="display:block;margin-top:7px;min-height:21px">${count(t)}</span></span>${mark(t)}</button>`).join('')}
    ${V.find.trim() ? '' : `<button class="tile add" data-a="new">${u('plus')}<b>Kachel hinzufügen</b></button>`}</div>`}
+   ${g ? `<button class="btn two" data-a="envoi" data-v="${esc(g.id)}">${svg('send')}Unterlagen übermitteln</button>` : ''}
    ${free.length ? `<h3>Direkt im Ordner (${free.length})</h3><p class="hint" style="margin-top:0">${all.length ? 'Diese Dateien liegen noch in keiner Kachel. Tippe auf den Stift, um sie einzusortieren oder umzubenennen.' : 'Lege zuerst Kacheln an, dann kannst du diese Dateien einsortieren.'}</p>${free.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}</a><button class="ib" data-a="file" data-v="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten">${u('edit')}</button></div>`).join('')}` : ''}
    ${foot()}</div>`;
   },
@@ -156,6 +158,13 @@ const sheets = {
    <button class="btn two" data-a="tickall">${V.d.on.length === inGroup('').length ? 'Keine auswählen' : 'Alle auswählen'}</button>${go(V.d.on.length ? `${V.d.on.length} ${V.d.on.length === 1 ? 'Kachel' : 'Kacheln'} verschieben` : 'Kacheln auswählen', 'doassign', V.d.on.length && V.d.g ? '' : 'disabled')}<p class="hint">Die Ordner in OneDrive ziehen mit allen Dateien um.</p>`),
   movefile: () => wrap('Datei einsortieren', `<p>„${esc(V.d.name)}“ verschieben nach:</p>${[...groups(), { id: '', name: 'Nicht zugeordnet' }].sort((a, b) => (b.id === V.group) - (a.id === V.group)).map(g => { const l = inGroup(g.id).filter(t => t.id !== V.tile && !missing(t)); return l.length ? `${groups().length ? `<h3>${esc(g.name)}</h3>` : ''}${l.map(t => `<button class="row" data-a="domovefile" data-v="${esc(t.id)}">${pic(t)}<span>${esc(t.name)}</span>${u('right')}</button>`).join('')}` : ''; }).join('')}${V.busy ? `<p class="hint">${esc(V.busy)}</p>` : ''}`),
   askdel: () => wrap('Kachel löschen?', `<p>„${esc(V.d.name)}“ verschwindet aus ${year}. Der Ordner und die Dateien in OneDrive bleiben erhalten.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="del">${V.busy ? esc(V.busy) : 'Kachel löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
+  envoi: () => wrap(`Unterlagen ${year} übermitteln`, `<label class="f" style="margin-top:4px">Hauptordner</label>${groups().map(g => `<button class="row ${V.d.g === g.id ? 'cur' : ''}" data-a="envoig" data-v="${esc(g.id)}" aria-pressed="${V.d.g === g.id}">${pic(g)}<span>${esc(g.name)}</span>${V.d.g === g.id ? u('check') : ''}</button>`).join('')}
+   <label class="f" for="to">E-Mail-Adresse des Empfängers</label><input class="in" id="to" data-k="to" type="email" inputmode="email" autocapitalize="off" autocorrect="off" autocomplete="email" value="${esc(V.d.to)}" placeholder="name@beispiel.lu">
+   <label class="f" for="sign">Unterschrift</label><textarea class="in" id="sign" data-k="sign" rows="2">${esc(V.d.sign)}</textarea>
+   ${V.d.ask ? `<p class="hint">Für den Versand braucht die App einmalig deine Erlaubnis bei Microsoft. Danach geht es hier weiter.</p>${go('Mailversand erlauben', 'allowmail')}` : go('Weiter zur Vorschau', 'preview') + '<p class="hint">Es wird noch nichts gesendet.</p>'}`),
+  envoi2: () => { const d = V.d, m = letter(d, '[Link]', new Date(Date.now() + HOURS * 36e5)); return wrap('Bitte prüfen', `<div class="mail"><p><small>An</small><b>${esc(d.to)}</b></p><p><small>Betreff</small><b>${esc(m.subject)}</b></p><div lang="fr">${m.html}</div></div>
+   ${d.notes.map(n => `<p class="hint bad">${esc(n)}</p>`).join('')}<p class="hint">${d.list.length} ${d.list.length === 1 ? 'Datei' : 'Dateien'}, ${size(d.list.reduce((a, f) => a + f.size, 0))}. Wer den Link hat, kann die ZIP-Datei ${HOURS} Stunden lang herunterladen.</p>
+   ${go(svg('send') + 'Jetzt senden', 'dispatch')}${V.busy ? '<p class="hint">Bitte die App offen lassen.</p>' : '<button class="btn two" data-a="envoiback">Ändern</button>'}`); },
   file: () => wrap('Datei bearbeiten', `<label class="f" for="fname" style="margin-top:4px">Dateiname</label><div style="display:flex;align-items:center;gap:8px"><input class="in" id="fname" data-k="stem" value="${esc(V.d.stem)}" autocomplete="off" enterkeyhint="done"><b style="flex:none">${esc(V.d.ext)}</b></div>
    ${go('Umbenennen', 'rename')}<button class="btn two" data-a="sortfile">${svg('folder-input')}In eine andere Kachel verschieben</button><button class="btn bad" data-a="askfile">${u('bin')}Datei löschen</button>`),
   askfile: () => wrap('Datei löschen?', `<p>„${esc(V.d.name)}“ wird in OneDrive in den Papierkorb verschoben.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="rmfile">${V.busy ? esc(V.busy) : 'Datei löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
@@ -172,6 +181,28 @@ const sheets = {
   put: () => wrap(V.d.items.length > 1 ? `${V.d.items.length} Dokumente ablegen` : 'Dokument ablegen', `${V.d.items.map((it, i) => `<label class="f" for="n${i}">Dateiname${V.d.items.length > 1 ? ' ' + (i + 1) : ''}</label><input class="in" id="n${i}" data-n="${i}" value="${esc(it.name)}" autocomplete="off">`).join('')}
    <div class="path">${svg('folder')}<span>${crumb(cur().path)}</span></div>${go('In OneDrive ablegen', 'upload')}<p class="hint">Bis dahin liegt das Dokument nur auf diesem iPhone.</p>`)
 };
+const HOURS = 24; // Gültigkeit des Download-Links
+// Die Mail an den Empfänger, auf Französisch.
+function letter(d, url, until) {
+  const g = groupOf(d.g), n = c => `${c} document${c > 1 ? 's' : ''}`, zone = { timeZone: 'Europe/Luxembourg' }, when = `${until.toLocaleDateString('fr-FR', { ...zone, day: 'numeric', month: 'long', year: 'numeric' })} à ${until.toLocaleTimeString('fr-FR', { ...zone, hour: '2-digit', minute: '2-digit' })}`;
+  const p = s => `<p>${s}</p>`, de = /^[aeiouyàâéèêîôû]/i.test(g.name) ? 'd’' : 'de ', pdf = d.list.every(f => /\.pdf$/i.test(f.path)) ? ' PDF' : '';
+  const link = /^https:/.test(url) ? `<a href="${esc(url)}">Télécharger les documents (ZIP)</a>` : esc(url);
+  return { subject: `Documents ${g.name} ${year}`, html: p('Bonjour,') + p(`Veuillez trouver ci-dessous le lien pour télécharger les documents ${de}${esc(g.name)} relatifs au bilan de l’exercice ${year}.`) + p(link)
+    + p(`Le fichier ZIP contient les documents${pdf}, classés par dossier :`) + `<ul>${d.parts.map(([name, c]) => `<li>${esc(name)} : ${n(c)}</li>`).join('')}</ul>`
+    + p(`<b>Attention : le lien est valable ${HOURS} heures, jusqu’au ${when}.</b>`) + p('N’hésitez pas à me contacter s’il manque un document.') + p(`Cordialement,${d.sign.trim() ? '<br>' + esc(d.sign.trim()).replace(/&#10;|\n/g, '<br>') : ''}`) };
+}
+// Alles, was in der Hauptkachel liegt: ihr Ordner samt Unterordnern, dazu Kacheln, deren Ordner woanders liegt.
+async function gather(g) {
+  const list = [], ids = new Set(), names = {}, mine = inGroup(g.id);
+  const add = (l, at = '') => { for (const f of l) if (!ids.has(f.id)) { ids.add(f.id); list.push({ ...f, path: at + f.path }); } };
+  const home = g.folders && g.folders[year], skip = e => { if (e.status !== 404) throw e; return []; };
+  if (home) add(await Drive.walk(home).catch(skip));
+  for (const t of mine) { const dir = t.path.split('/').pop(); names[dir] = t.name; if (!t.path.startsWith(gpath(g) + '/')) add(await Drive.walk(t.folder).catch(skip), dir + '/'); }
+  const c = new Map(), key = f => f.path.includes('/') ? names[f.path.split('/')[0]] || f.path.split('/')[0] : 'Autres documents';
+  list.sort((a, b) => a.path.localeCompare(b.path, 'fr', { numeric: true }));
+  for (const f of list) c.set(key(f), (c.get(key(f)) || 0) + 1);
+  return { list, parts: [...c].sort((a, b) => (a[0] === 'Autres documents') - (b[0] === 'Autres documents') || a[0].localeCompare(b[0], 'fr')) };
+}
 const tops = {};
 function draw() {
   let screen = V.screen;
@@ -507,6 +538,44 @@ const A = {
   undo: () => { const f = toast && toast.undo; toast = null; return f && work('…', f); },
   closed: () => { const id = V.tile, y = year, to = !cur().closed; return work('…', () => change(c => { const t = c.years[y].find(t => t.id === id); if (t) t.closed = to; })); },
   recreate: () => { const t = cur(), y = year; return work('…', async () => { const folder = await Drive.path(t.path); await change(c => { const x = c.years[y].find(x => x.id === t.id); if (x) x.folder = folder; }); await loadFiles(cur()); }); },
+  envoi(v) { const s = store.get('mail') || {}; V.sheet = 'envoi'; V.d = { g: v || (groups().length === 1 ? groups()[0].id : ''), to: s.to || '', sign: s.sign ?? C.sign ?? ((Auth.account && Auth.account.name) || ''), ask: false }; },
+  envoig(v) { V.d.g = v; V.d.err = ''; },
+  envoiback() { V.sheet = 'envoi'; V.d.err = ''; },
+  preview() {
+    const d = V.d, g = groupOf(d.g); d.to = d.to.trim();
+    if (!g) { d.err = 'Bitte einen Hauptordner wählen.'; return; }
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(d.to)) { d.err = 'Bitte eine gültige E-Mail-Adresse eingeben.'; return; }
+    return work('Wird vorbereitet …', async () => {
+      store.set('mail', { to: d.to, sign: d.sign });
+      try { await Auth.token(false, true); } catch (e) { if (!(e instanceof NeedLogin)) throw e; d.ask = true; return; }
+      const r = await gather(g);
+      if (!r.list.length) throw new GraphError(404, `In „${g.name}“ liegen für ${year} noch keine Dateien`);
+      const mine = inGroup(g.id), only = mine.reduce((a, t) => a + waiting(t.id).length, 0), open = mine.filter(t => !isDone(t)).length;
+      Object.assign(d, r, { notes: [only ? `${only === 1 ? '1 Dokument liegt' : only + ' Dokumente liegen'} nur auf diesem iPhone und fehlen in der ZIP-Datei.` : '', open ? `${open} von ${mine.length} Kacheln ${open === 1 ? 'ist' : 'sind'} noch offen.` : ''].filter(Boolean) });
+      V.sheet = 'envoi2';
+    });
+  },
+  allowmail: () => { store.set('envoi', { at: Date.now(), g: V.d.g, to: V.d.to, sign: V.d.sign, year }); return work('Microsoft wird geöffnet …', () => Auth.allowMail()); },
+  dispatch: () => work('ZIP wird erstellt …', async () => {
+    const d = V.d, g = groupOf(d.g), step = t => { V.busy = t; draw(); }, name = `Documents ${clean(g.name)} ${year}`;
+    let lock = null, zip = null;
+    try { lock = await navigator.wakeLock.request('screen'); } catch {}
+    try {
+      const blob = await Zip.build(d.list.map(f => ({ path: `${name}/${f.path}`, read: () => Drive.bytes(f.id) })), (i, n) => step(`Datei ${i} von ${n} …`));
+      step('ZIP wird hochgeladen …');
+      zip = await Drive.upload(await Drive.path(`${C.base}/Versand`), name + '.zip', blob, x => step(`ZIP wird hochgeladen … ${Math.round(x * 100)} %`));
+      step('E-Mail wird gesendet …');
+      const link = await Drive.share(zip.id, HOURS), m = letter(d, link.url, link.until);
+      try { await Drive.send({ subject: m.subject, body: { contentType: 'HTML', content: m.html }, toRecipients: [{ emailAddress: { address: d.to } }] }); }
+      catch (e) {
+        // Ohne Antwort ist offen, ob die Mail weg ist. Dann bleibt die ZIP-Datei liegen, damit der Link gilt.
+        if (e.status === 0) { zip = null; throw new GraphError(1, 'Die Verbindung brach beim Senden ab. Sieh in Outlook unter „Gesendete Elemente“ nach, bevor du es noch einmal versuchst.'); }
+        throw e instanceof GraphError ? new GraphError(1, `Die E-Mail wurde nicht gesendet. [${e.status}: ${e.message}]`) : e;
+      }
+      shut(); say(`Gesendet an ${d.to}`);
+    } catch (e) { if (zip) await Drive.remove(zip.id).catch(() => {}); throw e; }
+    finally { try { await lock.release(); } catch {} }
+  }),
   file(v) { const f = place().list.find(f => f.id === v); if (!f) return; const ext = (/\.[^.\s]{1,8}$/.exec(f.name) || [''])[0]; V.sheet = 'file'; V.d = { file: v, name: f.name, ext, stem: f.name.slice(0, f.name.length - ext.length) }; },
   askfile() { V.sheet = 'askfile'; },
   rename() {
@@ -569,4 +638,9 @@ const resend = () => { const l = O.filter(o => o.go); if (l.length && C && !V.lo
   const g = await stash.get('seiten');
   if (g && g.pages && g.pages.length && C && (C.years[g.year] || []).some(t => t.id === g.tile)) { year = g.year; V.tile = g.tile; V.group = gid(cur()); P.pages = g.pages.map(pageOf); V.sheet = 'pages'; V.d = {}; draw(); }
   else await resend();
+  // Zurück von der Erlaubnis für den Mailversand: dort weitermachen.
+  const w = store.get('envoi'); localStorage.removeItem('bilan.envoi');
+  if (w && Date.now() - w.at < 15 * 60000 && C && C.years[w.year] && groupOf(w.g) && !V.sheet && !V.login) {
+    year = w.year; V.sheet = 'envoi'; V.d = { g: w.g, to: w.to, sign: w.sign, ask: !!Auth.mailProblem, err: Auth.mailProblem ? `Microsoft hat den Mailversand nicht erlaubt. [${Auth.mailProblem}]` : '' }; draw();
+  }
 })();

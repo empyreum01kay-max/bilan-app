@@ -94,3 +94,5 @@ label.f{display:block;font-weight:600;margin:16px 0 6px}
 .gname{display:flex;align-items:center;gap:12px;font-size:28px;line-height:1.12;margin:10px 0 4px}.gname svg.big,.gname .pic{width:36px;height:36px}.gname span{overflow-wrap:anywhere}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{min-height:44px;padding:0 16px;border-radius:12px;background:var(--fill)}.chips [aria-pressed=true]{background:var(--act);color:var(--acttx);font-weight:600}
 .box{width:26px;height:26px;flex:none;border:2px solid var(--soft);border-radius:8px;display:grid;place-items:center}.box svg{width:18px;height:18px;stroke-width:3}[aria-checked=true]>.box{background:var(--green);border-color:var(--green);color:#fff}
+
+.mail{border:1px solid var(--line);border-radius:14px;padding:4px 14px;font-size:15px;line-height:1.45;overflow-wrap:anywhere}.mail p{margin:10px 0}.mail small{display:block;color:var(--soft)}.mail ul{margin:10px 0;padding-left:20px}.mail [lang]{border-top:1px solid var(--line)}textarea.in{height:auto;padding-top:11px;padding-bottom:11px;resize:none;font:inherit}

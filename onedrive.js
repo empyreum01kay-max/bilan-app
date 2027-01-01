@@ -21,6 +21,9 @@ const Pending = {
 
 const Auth = {
   scopes: ['User.Read', 'Files.ReadWrite'],
+  mail: ['Mail.Send'], // wird erst beim ersten Versand verlangt
+  directMail: null,
+  mailProblem: '',
   claims: '', // zusätzliche Forderung von Microsoft, z. B. nach geänderten Sicherheitsangaben
   direct: null, // Token aus der letzten Anmeldung, falls der Zwischenspeicher von MSAL nicht lesbar ist
   problem: '',
@@ -33,8 +36,14 @@ const Auth = {
       cache: { cacheLocation: 'localStorage' }
     });
     await this.app.initialize();
-    const r = await this.app.handleRedirectPromise();
-    if (r && r.account) { this.app.setActiveAccount(r.account); this.direct = { token: r.accessToken, until: +r.expiresOn - 60000 }; }
+    let r = null;
+    try { r = await this.app.handleRedirectPromise(); }
+    catch (e) {
+      // Nur die Erlaubnis für den Mailversand wurde abgelehnt: Die App bleibt angemeldet.
+      if (!localStorage.getItem('bilan.envoi') || !this.app.getAllAccounts().length) throw e;
+      this.mailProblem = `${e.errorCode || ''} ${e.errorMessage || e.message || ''}`.trim().slice(0, 200);
+    }
+    if (r && r.account) { this.app.setActiveAccount(r.account); this.direct = { token: r.accessToken, until: +r.expiresOn - 60000 }; if ((r.scopes || []).some(s => /(^|\/)mail\.send$/i.test(s))) this.directMail = this.direct; }
     this.account = (r && r.account) || this.app.getActiveAccount() || this.app.getAllAccounts()[0] || null;
     if (this.account) { try { localStorage.setItem('bilan.user', this.account.username); } catch {} }
     else if (answered) this.problem = 'Microsoft hat geantwortet, aber die Anmeldung konnte nicht übernommen werden (Code A1).';
@@ -49,13 +58,15 @@ const Auth = {
     try { hint ||= localStorage.getItem('bilan.user'); } catch {}
     return this.app.loginRedirect({ scopes: this.scopes, ...claims, ...(hint ? { loginHint: hint } : {}) });
   },
-  forget() { this.direct = null; this.claims = ''; try { localStorage.removeItem('bilan.user'); } catch {} this.app.setActiveAccount(null); },
+  allowMail() { return this.app.loginRedirect({ scopes: [...this.scopes, ...this.mail], ...(this.account ? { loginHint: this.account.username } : {}) }); },
+  forget() { this.direct = this.directMail = null; this.claims = ''; try { localStorage.removeItem('bilan.user'); } catch {} this.app.setActiveAccount(null); },
   logout() { this.forget(); return this.app.logoutRedirect({ account: this.account }); },
-  async token(forceRefresh = false) {
+  async token(forceRefresh = false, mail = false) {
     if (!this.account) throw new NeedLogin('Bitte anmelden');
-    if (!forceRefresh && this.direct && Date.now() < this.direct.until) return this.direct.token;
+    const direct = mail ? this.directMail : this.direct;
+    if (!forceRefresh && direct && Date.now() < direct.until) return direct.token;
     try {
-      const r = await this.app.acquireTokenSilent({ scopes: this.scopes, account: this.account, forceRefresh, cacheLookupPolicy: forceRefresh ? msal.CacheLookupPolicy.RefreshToken : msal.CacheLookupPolicy.AccessTokenAndRefreshToken });
+      const r = await this.app.acquireTokenSilent({ scopes: mail ? this.mail : this.scopes, account: this.account, forceRefresh, cacheLookupPolicy: forceRefresh ? msal.CacheLookupPolicy.RefreshToken : msal.CacheLookupPolicy.AccessTokenAndRefreshToken });
       return r.accessToken;
     } catch (e) {
       if (!navigator.onLine || /network|no_network|post_request_failed/.test(e.errorCode || '')) throw new GraphError(0, 'Keine Verbindung');
@@ -69,10 +80,10 @@ const Drive = {
   settings: '/me/drive/items/root:/Bilan/kacheln.json:',
   former: '/me/drive/items/root:/Bilan-App/kacheln.json:', // Ort bis Version 4
 
-  async call(path, { method = 'GET', body, headers = {}, type = 'application/json' } = {}) {
+  async call(path, { method = 'GET', body, headers = {}, type = 'application/json', mail = false } = {}) {
     let renewed = false;
     for (let attempt = 0; ; attempt++) {
-      const token = await Auth.token(renewed);
+      const token = await Auth.token(renewed, mail);
       let r;
       try {
         r = await fetch(path.startsWith('https://graph.microsoft.com/') ? path : this.base + path, { method, body, cache: 'no-store', headers: { Authorization: 'Bearer ' + token, ...(body !== undefined ? { 'Content-Type': type } : {}), ...headers } });
@@ -131,7 +142,7 @@ const Drive = {
   // Upload-Sitzung mit "rename": Eine vorhandene Datei wird nie überschrieben.
   async upload(folderId, name, buffer, progress = () => {}) {
     const s = await this.call(`/me/drive/items/${folderId}:/${encodeURIComponent(name)}:/createUploadSession`, { method: 'POST', body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'rename', name } }) });
-    const size = buffer.byteLength, step = 16 * 327680;
+    const size = buffer.byteLength ?? buffer.size, step = 16 * 327680;
     for (let from = 0; from < size; from += step) {
       const to = Math.min(from + step, size);
       let r;
@@ -146,6 +157,38 @@ const Drive = {
   move(id, parent) { return this.call('/me/drive/items/' + id, { method: 'PATCH', body: JSON.stringify({ parentReference: { id: parent } }) }); },
   rename(id, name) { return this.call('/me/drive/items/' + id, { method: 'PATCH', body: JSON.stringify({ name }) }); },
   remove(id) { return this.call('/me/drive/items/' + id, { method: 'DELETE' }); },
+
+  // Alle Dateien eines Ordners samt Unterordnern.
+  async walk(id, path = '') {
+    const out = [];
+    for (const x of await this.children(id)) {
+      if (x.folder) out.push(...await this.walk(x.id, path + x.name + '/')); else if (x.name !== 'kacheln.json') out.push({ id: x.id, path: path + x.name, size: x.size || 0 });
+    }
+    return out;
+  },
+  async bytes(id) {
+    for (let i = 0; ; i++) {
+      const meta = await this.call('/me/drive/items/' + id);
+      try { const r = await fetch(meta['@microsoft.graph.downloadUrl'], { cache: 'no-store' }); if (r.ok) return await r.arrayBuffer(); if (i) throw new GraphError(r.status, `„${meta.name}“ konnte nicht gelesen werden (${r.status})`); }
+      catch (e) { if (e instanceof GraphError) throw e; if (i) throw new GraphError(0, 'Verbindung beim Herunterladen unterbrochen'); }
+    }
+  },
+  // Link nur zum Lesen, ohne Microsoft-Konto, mit Ablaufzeit. Bestätigt OneDrive die Ablaufzeit nicht, gilt das als Fehler.
+  async share(id, hours) {
+    const until = new Date(Date.now() + hours * 36e5).toISOString().replace(/\.\d+Z$/, 'Z'), at = `/me/drive/items/${id}`;
+    let p, end;
+    try {
+      p = await this.call(at + '/createLink', { method: 'POST', body: JSON.stringify({ type: 'view', scope: 'anonymous', expirationDateTime: until }) });
+      end = p.expirationDateTime || (await this.call(`${at}/permissions/${p.id}`)).expirationDateTime;
+    } catch (e) {
+      if (!(e instanceof GraphError) || !e.status) throw e;
+      throw new GraphError(1, `Dein Microsoft 365 erlaubt diesen Download-Link für Empfänger außerhalb nicht. Es wurde nichts gesendet. [${e.status}: ${e.message}]`);
+    }
+    if (p.link.scope !== 'anonymous') throw new GraphError(1, 'Dein Microsoft 365 erlaubt nur Links für das eigene Unternehmen. Es wurde nichts gesendet.');
+    if (!end || Math.abs(new Date(end) - new Date(until)) > 36e5) throw new GraphError(1, `OneDrive hat den Ablauf nach ${hours} Stunden nicht übernommen. Es wurde nichts gesendet. [${end || 'ohne Ablauf'}]`);
+    return { url: p.link.webUrl, until: new Date(end) };
+  },
+  send(message) { return this.call('/me/sendMail', { method: 'POST', body: JSON.stringify({ message }), mail: true }); },
 
   async read(at) {
     let meta;

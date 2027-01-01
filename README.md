@@ -8,7 +8,7 @@ Welche Kacheln es gibt, steht in OneDrive in der Datei `Bilan/kacheln.json`.
 1. https://entra.microsoft.com öffnen, dann **App-Registrierungen** und **Neue Registrierung**.
 2. Name: `Bilan-Dokumente`. Kontotyp: nur das eigene Verzeichnis (Single tenant). **Registrieren**.
 3. **Authentifizierung**, **Umleitungs-URI hinzufügen**, **Single-Page-Anwendung**. Als Adresse genau die Adresse der App eintragen, mit Schrägstrich am Ende, z. B. `https://empyreum01kay-max.github.io/bilan-app/`.
-4. **API-Berechtigungen**, **Berechtigung hinzufügen**, **Microsoft Graph**, **Delegierte Berechtigungen**, `Files.ReadWrite` anhaken. Danach **Administratorzustimmung erteilen**.
+4. **API-Berechtigungen**, **Berechtigung hinzufügen**, **Microsoft Graph**, **Delegierte Berechtigungen**, `Files.ReadWrite` und `Mail.Send` anhaken. Danach **Administratorzustimmung erteilen**.
 5. Aus der **Übersicht** die Anwendungs-ID (Client) und die Verzeichnis-ID (Mandant) in `config.js` eintragen. Ein Geheimnis (Client Secret) wird nicht gebraucht.
 
 ## 2. Veröffentlichen
