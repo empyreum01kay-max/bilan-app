@@ -3,13 +3,14 @@ const UI={back:'chevron-left',down:'chevron-down',x:'x',plus:'plus',edit:'pencil
 
 // Vorschläge für die Einrichtung: Name, Symbol, Menge (0 = ohne Menge)
 const SUGGEST = [['CCSS','shield-check',12],['Kontoauszüge','landmark',12],['TVA-Erklärungen','percent',4],['Lohnabrechnungen','users',12],['Eingangsrechnungen','receipt-euro',0],['Ausgangsrechnungen','send',0],['Steuervorauszahlungen','scale',4],['Versicherungen','umbrella',0],['Miete','house',12],['Fahrzeuge','car',0],['Kreditkarte','credit-card',12]];
-const VERSION = '9';
+const VERSION = '10';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = (n, c = '') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${Object.hasOwn(ICONS, n) ? ICONS[n] : ICONS.folder}</svg>`;
 const u = n => svg(UI[n]);
 const newId = () => crypto.randomUUID();
 const clean = s => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^~+|\.+$/g, '').trim();
+const soft = n => esc(n).replace(/_/g, '_<wbr>').replace(/([^_<>]{1,24})$/, '<span class="ext">$1</span>'); // lange Dateinamen sinnvoll umbrechen
 const slug = s => clean(s).replace(/ /g, '_') || 'Dokument';
 const crumb = p => 'OneDrive' + (p ? ' › ' + esc(p).replaceAll('/', ' › ') : '');
 
@@ -38,7 +39,8 @@ const gpath = (g, y = year) => `${C.base}/${y}/${g.dir}`;
 const every = (y = year) => ((C && C.years[y]) || []).filter(t => gid(t) || !groups().some(g => gpath(g, y) === t.path));
 const inGroup = id => every().filter(t => gid(t) === id);
 const tiles = () => inGroup(V.group || '');
-const loose = g => files({ id: 'g' + g.id });
+const looseId = (g, y = year) => `g${g.id}:${y}`; // lose Dateien je Jahr getrennt
+const loose = g => files({ id: looseId(g) });
 const atTop = () => V.screen === 'home' && !V.tile && V.group === null && groups().length > 0;
 const cur = () => every().find(t => t.id === V.tile);
 const files = t => Array.isArray(F[t.id]) ? F[t.id] : [];
@@ -80,7 +82,7 @@ const screens = {
    <p class="sum">${ok} von ${all.length} Kacheln abgeschlossen</p>${warn()}${outbox()}
    ${groups().map(g => { const l = inGroup(g.id), n = l.filter(isDone).length, done = l.length > 0 && n === l.length, w = l.reduce((a, t) => a + waiting(t.id).length, 0), free = loose(g).length;
       return `<button class="root ${done ? 'done' : ''}" data-a="group" data-v="${esc(g.id)}">${pic(g)}<span><b>${esc(g.name)}</b><small>${l.length ? `${n} von ${l.length} fertig` : 'Noch keine Kacheln'}${free ? ` · ${free} ${free === 1 ? 'Datei' : 'Dateien'} einzusortieren` : ''}${w ? ` · ${w} nur auf iPhone` : ''}</small>${l.length ? `<i class="bar"><i style="width:${Math.round(n / l.length * 100)}%"></i></i>` : ''}</span>${u(done ? 'check' : 'right')}</button>`; }).join('')}
-   <button class="btn two" data-a="envoi">${svg('send')}Unterlagen übermitteln</button>
+   <button class="post" data-a="envoi"><i>${svg('send')}</i><span><b>Unterlagen übermitteln</b><small>Hauptkachel als ZIP per E-Mail</small></span>${u('right')}</button>
    ${rest.length ? `<h3>Noch nicht zugeordnet</h3><button class="row" data-a="group" data-v="">${svg('folder')}<span>${rest.length} ${rest.length === 1 ? 'Kachel' : 'Kacheln'}<small>${esc(rest.map(t => t.name).join(', '))}</small></span>${u('right')}</button><button class="btn two" data-a="assign">Einer Hauptkachel zuordnen</button>` : ''}
    ${foot()}</div>`;
   },
@@ -97,8 +99,8 @@ const screens = {
    ${V.list ? `<div class="lines">${list.map(t => `<button class="line ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" ${say(t)}>${pic(t)}<span lang="de">${esc(t.name)}${mark(t)}</span><span class="num">${count(t) || (isDone(t) ? '' : '–')}</span>${u(isDone(t) ? 'check' : 'right')}</button>`).join('')}</div><button class="btn two" data-a="new">${u('plus')}Kachel hinzufügen</button>`
     : `<div class="grid">${list.map(t => `<button class="tile ${isDone(t) ? 'done' : ''}" data-a="open" data-v="${esc(t.id)}" ${say(t)}><span>${pic(t)}${isDone(t) ? u('check') : ''}</span><span><b lang="de">${esc(t.name)}</b><span class="num" style="display:block;margin-top:7px;min-height:21px">${count(t)}</span></span>${mark(t)}</button>`).join('')}
    ${V.find.trim() ? '' : `<button class="tile add" data-a="new">${u('plus')}<b>Kachel hinzufügen</b></button>`}</div>`}
-   ${g ? `<button class="btn two" data-a="envoi" data-v="${esc(g.id)}">${svg('send')}Unterlagen übermitteln</button>` : ''}
-   ${free.length ? `<h3>Direkt im Ordner (${free.length})</h3><p class="hint" style="margin-top:0">${all.length ? 'Diese Dateien liegen noch in keiner Kachel. Tippe auf den Stift, um sie einzusortieren oder umzubenennen.' : 'Lege zuerst Kacheln an, dann kannst du diese Dateien einsortieren.'}</p>${free.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}</a><button class="ib" data-a="file" data-v="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten">${u('edit')}</button></div>`).join('')}` : ''}
+   ${g ? `<button class="post" data-a="envoi" data-v="${esc(g.id)}"><i>${svg('send')}</i><span><b>Unterlagen übermitteln</b><small>${esc(g.name)} als ZIP per E-Mail</small></span>${u('right')}</button>` : ''}
+   ${free.length ? `<h3>Direkt im Ordner (${free.length})</h3><p class="hint" style="margin-top:0">${all.length ? 'Diese Dateien liegen noch in keiner Kachel. Tippe auf den Stift, um sie einzusortieren oder umzubenennen.' : 'Lege zuerst Kacheln an, dann kannst du diese Dateien einsortieren.'}</p>${free.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${soft(f.name)}</a><button class="ib" data-a="file" data-v="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten">${u('edit')}</button></div>`).join('')}` : ''}
    ${foot()}</div>`;
   },
   detail() {
@@ -115,7 +117,7 @@ const screens = {
    ${t.need ? '' : `<button class="sw" role="switch" aria-checked="${!!t.closed}" data-a="closed" style="border:0;margin-top:14px;font-weight:600">Kachel ist abgeschlossen<i></i></button>`}
    ${waiting(t.id).length ? `<h3>Nur auf diesem iPhone (${waiting(t.id).length})</h3>${waiting(t.id).map(o => `<div class="row">${svg('file-text')}<span>${esc(o.name)}<small class="bad">${esc(o.err || 'Noch nicht hochgeladen')}</small></span><button class="ib" data-a="asklocal" data-v="${esc(o.key)}" aria-label="${esc(o.name)} verwerfen">${u('bin')}</button></div>`).join('')}<button class="btn" style="margin-top:12px" data-a="send" data-v="${esc(t.id)}">${V.busy === SENDING ? SENDING : 'Jetzt nach OneDrive hochladen'}</button>` : ''}
    <h3>${!F[t.id] ? 'Wird geladen …' : fs.length ? `In OneDrive (${fs.length})` : 'Noch nichts in OneDrive'}</h3>
-   ${fs.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${esc(f.name)}<small class="ok">${u('check')}In OneDrive${f.size ? ` · ${size(f.size)}` : ''}</small></a><button class="ib" data-a="file" data-v="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten">${u('edit')}</button></div>`).join('')}`}</div>`;
+   ${fs.map(f => `<div class="row">${svg('file-text')}<a href="${/^https:/.test(f.url) ? esc(f.url) : '#'}" target="_blank" rel="noopener">${soft(f.name)}<small class="ok">${u('check')}In OneDrive${f.size ? ` · ${size(f.size)}` : ''}</small></a><button class="ib" data-a="file" data-v="${esc(f.id)}" aria-label="${esc(f.name)} bearbeiten">${u('edit')}</button></div>`).join('')}`}</div>`;
   }
 };
 const wrap = (title, body, back) => `<button class="shade" data-a="close" aria-label="Schließen" tabindex="-1"></button><section class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="top">${back ? `<button class="ib" data-a="${back}" aria-label="Zurück">${u('back')}</button>` : ''}<h2 style="flex:1">${esc(title)}</h2><button class="ib" data-a="close" aria-label="Schließen">${u('x')}</button></div><div class="${V.busy ? 'busy' : ''}">${body}</div>${V.d.err ? `<p class="hint" role="alert" style="color:var(--red)">${esc(V.d.err)}</p>` : ''}${V.login ? '<button class="btn two" data-a="login">Neu anmelden</button>' : ''}</section>`;
@@ -158,13 +160,14 @@ const sheets = {
    <button class="btn two" data-a="tickall">${V.d.on.length === inGroup('').length ? 'Keine auswählen' : 'Alle auswählen'}</button>${go(V.d.on.length ? `${V.d.on.length} ${V.d.on.length === 1 ? 'Kachel' : 'Kacheln'} verschieben` : 'Kacheln auswählen', 'doassign', V.d.on.length && V.d.g ? '' : 'disabled')}<p class="hint">Die Ordner in OneDrive ziehen mit allen Dateien um.</p>`),
   movefile: () => wrap('Datei einsortieren', `<p>„${esc(V.d.name)}“ verschieben nach:</p>${[...groups(), { id: '', name: 'Nicht zugeordnet' }].sort((a, b) => (b.id === V.group) - (a.id === V.group)).map(g => { const l = inGroup(g.id).filter(t => t.id !== V.tile && !missing(t)); return l.length ? `${groups().length ? `<h3>${esc(g.name)}</h3>` : ''}${l.map(t => `<button class="row" data-a="domovefile" data-v="${esc(t.id)}">${pic(t)}<span>${esc(t.name)}</span>${u('right')}</button>`).join('')}` : ''; }).join('')}${V.busy ? `<p class="hint">${esc(V.busy)}</p>` : ''}`),
   askdel: () => wrap('Kachel löschen?', `<p>„${esc(V.d.name)}“ verschwindet aus ${year}. Der Ordner und die Dateien in OneDrive bleiben erhalten.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="del">${V.busy ? esc(V.busy) : 'Kachel löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
-  envoi: () => wrap(`Unterlagen ${year} übermitteln`, `<label class="f" style="margin-top:4px">Hauptordner</label>${groups().map(g => `<button class="row ${V.d.g === g.id ? 'cur' : ''}" data-a="envoig" data-v="${esc(g.id)}" aria-pressed="${V.d.g === g.id}">${pic(g)}<span>${esc(g.name)}</span>${V.d.g === g.id ? u('check') : ''}</button>`).join('')}
+  envoi: () => wrap(`Unterlagen ${year} übermitteln`, `<label class="f" style="margin-top:4px">Hauptkachel</label>${groups().map(g => `<button class="row ${V.d.g === g.id ? 'cur' : ''}" data-a="envoig" data-v="${esc(g.id)}" aria-pressed="${V.d.g === g.id}">${pic(g)}<span>${esc(g.name)}</span>${V.d.g === g.id ? u('check') : ''}</button>`).join('')}
    <label class="f" for="to">E-Mail-Adresse des Empfängers</label><input class="in" id="to" data-k="to" type="email" inputmode="email" autocapitalize="off" autocorrect="off" autocomplete="email" value="${esc(V.d.to)}" placeholder="name@beispiel.lu">
    <label class="f" for="sign">Unterschrift</label><textarea class="in" id="sign" data-k="sign" rows="2">${esc(V.d.sign)}</textarea>
    ${V.d.ask ? `<p class="hint">Für den Versand braucht die App einmalig deine Erlaubnis bei Microsoft. Danach geht es hier weiter.</p>${go('Mailversand erlauben', 'allowmail')}` : go('Weiter zur Vorschau', 'preview') + '<p class="hint">Es wird noch nichts gesendet.</p>'}`),
   envoi2: () => { const d = V.d, m = letter(d, '[Link]', new Date(Date.now() + HOURS * 36e5)); return wrap('Bitte prüfen', `<div class="mail"><p><small>An</small><b>${esc(d.to)}</b></p><p><small>Betreff</small><b>${esc(m.subject)}</b></p><div lang="fr">${m.html}</div></div>
-   ${d.notes.map(n => `<p class="hint bad">${esc(n)}</p>`).join('')}<p class="hint">${d.list.length} ${d.list.length === 1 ? 'Datei' : 'Dateien'}, ${size(d.list.reduce((a, f) => a + f.size, 0))}. Wer den Link hat, kann die ZIP-Datei ${HOURS} Stunden lang herunterladen.</p>
-   ${go(svg('send') + 'Jetzt senden', 'dispatch')}${V.busy ? '<p class="hint">Bitte die App offen lassen.</p>' : '<button class="btn two" data-a="envoiback">Ändern</button>'}`); },
+   ${d.notes.map(n => `<p class="hint alert">${esc(n)}</p>`).join('')}<p class="hint">${d.list.length} ${d.list.length === 1 ? 'Datei' : 'Dateien'}, ${size(d.list.reduce((a, f) => a + f.size, 0))}. Wer den Link hat, kann die ZIP-Datei ${HOURS} Stunden lang herunterladen.</p>
+   ${go(svg('send') + 'Jetzt senden', 'dispatch', 'data-tone="post"')}${V.busy ? '<p class="hint">Bitte die App offen lassen.</p>' : '<button class="btn two" data-a="envoiback">Ändern</button>'}`); },
+  sent: () => wrap('Gesendet', `<div class="sent">${svg('send')}</div><p>Die E-Mail mit dem Download-Link ist unterwegs an <b style="overflow-wrap:anywhere">${esc(V.d.to)}</b>.</p><p class="hint">Der Link gilt bis ${V.d.until.toLocaleString('de-DE', { timeZone: 'Europe/Luxembourg', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} Uhr. Die ZIP-Datei liegt in OneDrive unter ${crumb(`${C.base}/Versand`)}. Löschst du sie, gilt auch der Link nicht mehr.</p><button class="btn" style="margin-top:18px" data-a="close">Fertig</button>`),
   file: () => wrap('Datei bearbeiten', `<label class="f" for="fname" style="margin-top:4px">Dateiname</label><div style="display:flex;align-items:center;gap:8px"><input class="in" id="fname" data-k="stem" value="${esc(V.d.stem)}" autocomplete="off" enterkeyhint="done"><b style="flex:none">${esc(V.d.ext)}</b></div>
    ${go('Umbenennen', 'rename')}<button class="btn two" data-a="sortfile">${svg('folder-input')}In eine andere Kachel verschieben</button><button class="btn bad" data-a="askfile">${u('bin')}Datei löschen</button>`),
   askfile: () => wrap('Datei löschen?', `<p>„${esc(V.d.name)}“ wird in OneDrive in den Papierkorb verschoben.</p><button class="btn" style="background:var(--red);color:var(--bg);margin-top:18px" data-a="rmfile">${V.busy ? esc(V.busy) : 'Datei löschen'}</button><button class="btn two" data-a="close">Abbrechen</button>`),
@@ -184,24 +187,28 @@ const sheets = {
 const HOURS = 24; // Gültigkeit des Download-Links
 // Die Mail an den Empfänger, auf Französisch.
 function letter(d, url, until) {
-  const g = groupOf(d.g), n = c => `${c} document${c > 1 ? 's' : ''}`, zone = { timeZone: 'Europe/Luxembourg' }, when = `${until.toLocaleDateString('fr-FR', { ...zone, day: 'numeric', month: 'long', year: 'numeric' })} à ${until.toLocaleTimeString('fr-FR', { ...zone, hour: '2-digit', minute: '2-digit' })}`;
+  const g = groupOf(d.g), n = c => `${c} document${c > 1 ? 's' : ''}`, zone = { timeZone: 'Europe/Luxembourg' }, when = `${until.toLocaleDateString('fr-FR', { ...zone, day: 'numeric', month: 'long', year: 'numeric' })} à\u00a0${until.toLocaleTimeString('fr-FR', { ...zone, hour: '2-digit', minute: '2-digit' })}`;
   const p = s => `<p>${s}</p>`, de = /^[aeiouyàâéèêîôû]/i.test(g.name) ? 'd’' : 'de ', pdf = d.list.every(f => /\.pdf$/i.test(f.path)) ? ' PDF' : '';
   const link = /^https:/.test(url) ? `<a href="${esc(url)}">Télécharger les documents (ZIP)</a>` : esc(url);
   return { subject: `Documents ${g.name} ${year}`, html: p('Bonjour,') + p(`Veuillez trouver ci-dessous le lien pour télécharger les documents ${de}${esc(g.name)} relatifs au bilan de l’exercice ${year}.`) + p(link)
-    + p(`Le fichier ZIP contient les documents${pdf}, classés par dossier :`) + `<ul>${d.parts.map(([name, c]) => `<li>${esc(name)} : ${n(c)}</li>`).join('')}</ul>`
-    + p(`<b>Attention : le lien est valable ${HOURS} heures, jusqu’au ${when}.</b>`) + p('N’hésitez pas à me contacter s’il manque un document.') + p(`Cordialement,${d.sign.trim() ? '<br>' + esc(d.sign.trim()).replace(/&#10;|\n/g, '<br>') : ''}`) };
+    + p(`Le fichier ZIP contient les documents${pdf}, classés par dossier\u00a0:`) + `<ul>${d.parts.map(([name, c]) => `<li>${esc(name)}\u00a0: ${n(c).replace(' ', '\u00a0')}</li>`).join('')}</ul>`
+    + p(`<b>Attention\u00a0: le lien est valable ${HOURS}\u00a0heures, jusqu’au ${when}.</b>`) + p('N’hésitez pas à me contacter s’il manque un document.') + p(`Cordialement,${d.sign.trim() ? '<br>' + esc(d.sign.trim()).replace(/&#10;|\n/g, '<br>') : ''}`) };
 }
 // Alles, was in der Hauptkachel liegt: ihr Ordner samt Unterordnern, dazu Kacheln, deren Ordner woanders liegt.
+// Verglichen wird über die Kennung der Ordner, damit auch von Hand umbenannte oder verschobene Ordner dabei sind.
 async function gather(g) {
-  const list = [], ids = new Set(), names = {}, mine = inGroup(g.id);
-  const add = (l, at = '') => { for (const f of l) if (!ids.has(f.id)) { ids.add(f.id); list.push({ ...f, path: at + f.path }); } };
-  const home = g.folders && g.folders[year], skip = e => { if (e.status !== 404) throw e; return []; };
-  if (home) add(await Drive.walk(home).catch(skip));
-  for (const t of mine) { const dir = t.path.split('/').pop(); names[dir] = t.name; if (!t.path.startsWith(gpath(g) + '/')) add(await Drive.walk(t.folder).catch(skip), dir + '/'); }
-  const c = new Map(), key = f => f.path.includes('/') ? names[f.path.split('/')[0]] || f.path.split('/')[0] : 'Autres documents';
+  const list = [], ids = new Set(), seen = new Map(), names = {}, gone = [], rest = 'Autres documents', home = g.folders && g.folders[year];
+  const add = l => { for (const f of l) if (!ids.has(f.id)) { ids.add(f.id); list.push(f); } };
+  if (home) add(await Drive.walk(home, '', seen).catch(e => { if (e.status !== 404) throw e; return []; }));
+  for (const t of inGroup(g.id)) {
+    let at = seen.get(t.folder);
+    if (at === undefined) { at = t.path.split('/').pop() + '/'; while (names[at]) at = at.slice(0, -1) + '_/'; try { add(await Drive.walk(t.folder, at, seen)); } catch (e) { if (e.status !== 404) throw e; gone.push(t.name); continue; } }
+    names[at] = t.name;
+  }
+  const c = new Map(), key = f => { const i = f.path.indexOf('/'); return i < 0 ? rest : names[f.path.slice(0, i + 1)] || f.path.slice(0, i); };
   list.sort((a, b) => a.path.localeCompare(b.path, 'fr', { numeric: true }));
   for (const f of list) c.set(key(f), (c.get(key(f)) || 0) + 1);
-  return { list, parts: [...c].sort((a, b) => (a[0] === 'Autres documents') - (b[0] === 'Autres documents') || a[0].localeCompare(b[0], 'fr')) };
+  return { list, gone, parts: [...c].sort((a, b) => (a[0] === rest) - (b[0] === rest) || a[0].localeCompare(b[0], 'fr')) };
 }
 const tops = {};
 function draw() {
@@ -268,7 +275,7 @@ function refresh() {
       await each(groups().filter(g => g.folders && g.folders[year]), 3, loadLoose);
       remember();
     } catch (e) { const m = fail(e); if (!V.login) V.error = m; if (V.login && !C) { V.screen = 'login'; V.login = false; V.error = m; } }
-    finally { loading = null; if (!V.busy && V.sheet !== 'edit') draw(); }
+    finally { loading = null; if (!V.busy && !['edit', 'crop', 'order'].includes(V.sheet)) draw(); }
   })();
 }
 // Führt eine Aktion mit Statusanzeige aus. Bei einem Fehler bleibt das Fenster offen.
@@ -282,7 +289,7 @@ const shut = () => { V.sheet = null; V.d = {}; };
 const auto = (name, y = year, g = '') => `${groupOf(g) ? gpath(groupOf(g), y) : `${C.base}/${y}`}/${slug(name)}`;
 // Wo die gerade gezeigten Dateien liegen: in der offenen Kachel oder lose in der Hauptkachel.
 const place = () => { const t = V.tile && cur(), g = groupOf(V.group); return t ? { list: files(t), load: () => loadFiles(t) } : { list: g ? loose(g) : [], load: () => g ? loadLoose(g) : null }; };
-const loadLoose = g => loadFiles({ id: 'g' + g.id, folder: g.folders[year] });
+const loadLoose = g => loadFiles({ id: looseId(g), folder: g.folders[year] });
 // Ordner einer Hauptkachel im Jahr. Fehlt er noch, wird er angelegt.
 async function groupFolder(g, y = year) {
   const id = await Drive.path(gpath(g, y));
@@ -480,7 +487,7 @@ const A = {
     });
   },
   close() { if (V.busy) return; if (V.sheet === 'crop') { P.photo = null; if (P.pages.length) { V.sheet = 'pages'; return; } } if (V.sheet === 'pages') { V.sheet = 'askscan'; return; } if (V.sheet === 'askscan') { V.sheet = 'pages'; return; } if (V.sheet === 'put') { V.d.items.forEach(o => { o.name = clean(o.name) || o.source; }); keep(); } if (V.sheet === 'folders' && V.d.pick.back === 'setup') { V.sheet = null; return; } shut(); },
-  year(v) { year = +v; V.group = null; shut(); remember(); refresh(); },
+  year(v) { year = +v; V.group = null; shut(); remember(); (loading || Promise.resolve()).then(refresh); },
   addyear: v => work(`${v} wird angelegt …`, async () => {
     const from = year, to = +v, seen = new Map(), made = [];
     if (!C.years[to]) {
@@ -522,10 +529,11 @@ const A = {
     if (!name) { document.getElementById('name').focus(); return; }
     return work('Wird gespeichert …', async () => {
       const path = d.path || auto(name, year, d.g), y = year, id = d.id || newId();
+      if (!d.id && groupOf(d.g)) await groupFolder(groupOf(d.g));
       const v = { name, icon: d.icon, img: d.img, need: d.hasNeed ? Math.min(999, Math.max(1, parseInt(d.need) || 1)) : 0, path, folder: d.folder || await Drive.path(path) };
       await change(c => { const l = c.years[y], t = l.find(t => t.id === id); if (t) Object.assign(t, v); else l.push({ id, closed: false, g: d.g, ...v }); });
       if (d.id && d.g !== gid(every().find(t => t.id === id))) { await moveTile(id, d.g); V.group = d.g; }
-      await loadFiles({ id, folder: v.folder }).catch(() => {});
+      delete W[id]; await loadFiles(every().find(t => t.id === id)).catch(() => {});
       remember(); if (!d.id) V.filter = 'alle'; shut(); say(d.id ? 'Gespeichert' : 'Kachel angelegt');
     });
   },
@@ -543,7 +551,7 @@ const A = {
   envoiback() { V.sheet = 'envoi'; V.d.err = ''; },
   preview() {
     const d = V.d, g = groupOf(d.g); d.to = d.to.trim();
-    if (!g) { d.err = 'Bitte einen Hauptordner wählen.'; return; }
+    if (!g) { d.err = 'Bitte eine Hauptkachel wählen.'; return; }
     if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>.]{2,}$/.test(d.to)) { d.err = 'Bitte eine gültige E-Mail-Adresse eingeben.'; return; }
     return work('Wird vorbereitet …', async () => {
       store.set('mail', { to: d.to, sign: d.sign });
@@ -551,7 +559,7 @@ const A = {
       const r = await gather(g);
       if (!r.list.length) throw new GraphError(404, `In „${g.name}“ liegen für ${year} noch keine Dateien`);
       const mine = inGroup(g.id), only = mine.reduce((a, t) => a + waiting(t.id).length, 0), open = mine.filter(t => !isDone(t)).length;
-      Object.assign(d, r, { notes: [only ? `${only === 1 ? '1 Dokument liegt' : only + ' Dokumente liegen'} nur auf diesem iPhone und fehlen in der ZIP-Datei.` : '', open ? `${open} von ${mine.length} Kacheln ${open === 1 ? 'ist' : 'sind'} noch offen.` : ''].filter(Boolean) });
+      Object.assign(d, r, { notes: [r.gone.length ? `Ordner fehlt in OneDrive: ${r.gone.join(', ')}.` : '', only ? `${only === 1 ? '1 Dokument liegt' : only + ' Dokumente liegen'} nur auf diesem iPhone und fehlen in der ZIP-Datei.` : '', open ? `${open} von ${mine.length} Kacheln ${open === 1 ? 'ist' : 'sind'} noch offen.` : ''].filter(Boolean) });
       V.sheet = 'envoi2';
     });
   },
@@ -572,7 +580,7 @@ const A = {
         if (e.status === 0) { zip = null; throw new GraphError(1, 'Die Verbindung brach beim Senden ab. Sieh in Outlook unter „Gesendete Elemente“ nach, bevor du es noch einmal versuchst.'); }
         throw e instanceof GraphError ? new GraphError(1, `Die E-Mail wurde nicht gesendet. [${e.status}: ${e.message}]`) : e;
       }
-      shut(); say(`Gesendet an ${d.to}`);
+      V.sheet = 'sent'; V.d = { to: d.to, until: link.until };
     } catch (e) { if (zip) await Drive.remove(zip.id).catch(() => {}); throw e; }
     finally { try { await lock.release(); } catch {} }
   }),
@@ -625,6 +633,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && C 
 const resend = () => { const l = O.filter(o => o.go); if (l.length && C && !V.login && !V.error && !V.sheet && !V.busy) return work(SENDING, () => send(l)); };
 
 (async () => {
+  if (self !== window.top) return; // nicht in fremden Seiten eingebettet laufen
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!CONFIG.clientId || !CONFIG.tenantId) { V.screen = 'config'; return draw(); }
   draw();

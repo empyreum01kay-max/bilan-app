@@ -59,7 +59,7 @@ const Auth = {
     return this.app.loginRedirect({ scopes: this.scopes, ...claims, ...(hint ? { loginHint: hint } : {}) });
   },
   allowMail() { return this.app.loginRedirect({ scopes: [...this.scopes, ...this.mail], ...(this.account ? { loginHint: this.account.username } : {}) }); },
-  forget() { this.direct = this.directMail = null; this.claims = ''; try { localStorage.removeItem('bilan.user'); } catch {} this.app.setActiveAccount(null); },
+  forget() { this.direct = this.directMail = null; this.claims = ''; try { for (const k of ['user', 'mail', 'envoi', 'login']) localStorage.removeItem('bilan.' + k); } catch {} this.app.setActiveAccount(null); },
   logout() { this.forget(); return this.app.logoutRedirect({ account: this.account }); },
   async token(forceRefresh = false, mail = false) {
     if (!this.account) throw new NeedLogin('Bitte anmelden');
@@ -92,7 +92,7 @@ const Drive = {
       if ((r.status === 429 || r.status === 503) && attempt < 3) { await new Promise(ok => setTimeout(ok, Math.min(20, +r.headers.get('Retry-After') || 2 ** attempt) * 1000)); continue; }
       if (r.status === 204) return null;
       const data = await r.json().catch(() => null);
-      if (!r.ok) throw new GraphError(r.status, (data && data.error && data.error.message) || 'OneDrive-Fehler ' + r.status);
+      if (!r.ok) throw new GraphError(r.status, { 404: 'Die Datei oder der Ordner ist in OneDrive nicht mehr da', 423: 'Die Datei ist gerade in Benutzung. Schließe sie und versuche es erneut' }[r.status] || (data && data.error && data.error.message) || 'OneDrive-Fehler ' + r.status);
       return data;
     }
   },
@@ -158,11 +158,11 @@ const Drive = {
   rename(id, name) { return this.call('/me/drive/items/' + id, { method: 'PATCH', body: JSON.stringify({ name }) }); },
   remove(id) { return this.call('/me/drive/items/' + id, { method: 'DELETE' }); },
 
-  // Alle Dateien eines Ordners samt Unterordnern.
-  async walk(id, path = '') {
-    const out = [];
+  // Alle Dateien eines Ordners samt Unterordnern. seen merkt sich, welcher Ordner unter welchem Pfad besucht wurde.
+  async walk(id, path = '', seen = new Map()) {
+    const out = []; seen.set(id, path);
     for (const x of await this.children(id)) {
-      if (x.folder) out.push(...await this.walk(x.id, path + x.name + '/')); else if (x.name !== 'kacheln.json') out.push({ id: x.id, path: path + x.name, size: x.size || 0 });
+      if (x.folder) out.push(...await this.walk(x.id, path + x.name + '/', seen)); else if (x.name !== 'kacheln.json') out.push({ id: x.id, path: path + x.name, size: x.size || 0 });
     }
     return out;
   },

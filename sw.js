@@ -1,6 +1,6 @@
 // Hält nur die Programmdateien vor. Dokumente und Microsoft-Antworten werden nie zwischengespeichert.
-const CACHE = 'bilan-9';
-const FILES = ['./', 'style.css?v=9', 'config.js?v=9', 'icons.js?v=9', 'onedrive.js?v=9', 'scan.js?v=9', 'zip.js?v=9', 'app.js?v=9', 'lib/msal-browser.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+const CACHE = 'bilan-10';
+const FILES = ['./', 'style.css?v=10', 'config.js?v=10', 'icons.js?v=10', 'onedrive.js?v=10', 'scan.js?v=10', 'zip.js?v=10', 'app.js?v=10', 'lib/msal-browser.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('bilan-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
